@@ -95,7 +95,20 @@
         "origin": false
       },
       "eas": {
-        "projectId": "1df7f09e-a068-4bb3-814b-72c36906b512"
+        "projectId": "1df7f09e-a068-4bb3-814b-72c36906b512",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "FortifyStartWidget",
+                  "bundleIdentifier": "com.fortisfitness.app.FortifyStartWidget",
+                  "entitlements": {}
+                }
+              ]
+            }
+          }
+        }
       }
     },
     "owner": "pokukuku"

@@ -1,0 +1,78 @@
+# EAS Build upload rules (used by `eas build` from fortify-mobile-app/).
+#
+# When this file exists, EAS ignores ALL .gitignore files and uses only these rules,
+# so the secret / build-output rules from the .gitignore files are repeated here.
+# Keeps the project archive small enough to upload reliably (it was ~1 GB).
+
+# --- Git history: the shallow clone's .git holds every committed blob (incl. the
+# --- committed root node_modules), roughly doubling the archive. Not needed to build.
+.git
+
+# --- Secrets & credentials (from .gitignore files) ---
+.mcp.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.mobileprovision
+
+# --- Dependencies & build outputs ---
+node_modules/
+dist/
+build/
+web-build/
+.next/
+out/
+.expo/
+.kotlin/
+*.orig.*
+*.tsbuildinfo
+*.jsbundle
+*.ipa
+.metro-health-check*
+coverage/
+.nyc_output/
+DerivedData
+xcuserdata
+.gradle
+.cxx/
+local.properties
+
+# --- Generated native folders: EAS runs prebuild (from fortify-mobile-app/.gitignore) ---
+/fortify-mobile-app/ios/
+/fortify-mobile-app/android/
+
+# --- Editor, OS, logs ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.log
+supabase/.temp/
+supabase/.branches/
+
+# --- Not part of the mobile app build ---
+/ios/
+/android/
+/free-exercise-db-main/
+/pic-assets/
+/marketing-meme-studio/
+/docs/
+/.playwright-mcp/
+/bankgothic-md-bt/
+/fortify-instagram-profile.png
+/library-snapshot.json
+/exercise-library-manifest.json
+/fortify-mobile-app/design-mockups/
+/fortify-mobile-app/design-prototypes/
+/fortify-mobile-app/sql-batches/
+/fortify-mobile-app/sql-chunks/
+/fortify-mobile-app/curated-sql-batches/
+/fortify-mobile-app/mcp-batches/
