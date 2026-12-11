@@ -7,6 +7,7 @@ import { Colors } from '@/constants/Colors';
 import { Spacing, BorderRadius } from '@/constants/Sizes';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useWorkoutStore } from '@/src/store/workoutStore';
+import type { WorkoutSession } from '@/src/types/workout';
 import { useElapsedTime, formatElapsedTime } from '@/src/hooks/useElapsedTime';
 import { scale } from '@/src/utils/responsive';
 import Animated, { FadeOut, useAnimatedStyle, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
@@ -19,7 +20,7 @@ export const MINI_BAR_HEIGHT = 60;
 /**
  * Get the current exercise (first with incomplete sets, or last exercise)
  */
-function getCurrentExerciseName(session: ReturnType<typeof useWorkoutStore>['activeSession']): string {
+function getCurrentExerciseName(session: WorkoutSession | null): string {
   if (!session?.exercises?.length) return 'No exercises';
 
   const currentExercise = session.exercises.find(ex =>
@@ -34,13 +35,16 @@ export function WorkoutMiniBar() {
   const pathname = usePathname();
   const segments = useSegments();
   const { colors, isDark } = useTheme();
-  const {
-    activeSession,
-    isWorkoutActive,
-    isWorkoutTimerPaused,
-    toggleWorkoutTimer,
-    cancelWorkout,
-  } = useWorkoutStore();
+  // Per-field selectors: this bar is mounted app-wide, so subscribing to the whole
+  // store would re-render it on every store change (set edits, rest timer ticks...).
+  // The name selectors return strings, so set edits that don't change them are skipped.
+  const hasActiveSession = useWorkoutStore(s => s.activeSession !== null);
+  const sessionName = useWorkoutStore(s => s.activeSession?.name);
+  const currentExercise = useWorkoutStore(s => getCurrentExerciseName(s.activeSession));
+  const isWorkoutActive = useWorkoutStore(s => s.isWorkoutActive);
+  const isWorkoutTimerPaused = useWorkoutStore(s => s.isWorkoutTimerPaused);
+  const toggleWorkoutTimer = useWorkoutStore(s => s.toggleWorkoutTimer);
+  const cancelWorkout = useWorkoutStore(s => s.cancelWorkout);
 
   // Theme-aware styles
   const themedStyles = {
@@ -108,7 +112,7 @@ export function WorkoutMiniBar() {
   }, [hasTabBar, homeLeftPosition, centeredLeftPosition, bottomWithTabBar, bottomWithoutTabBar, isOnFullscreenRoute]);
 
   useEffect(() => {
-    if (!isWorkoutActive || !activeSession) {
+    if (!isWorkoutActive || !hasActiveSession) {
       wasWorkoutActive.current = false;
       setSuppressMiniBar(false);
       if (suppressTimer.current) {
@@ -130,7 +134,7 @@ export function WorkoutMiniBar() {
     }
 
     wasWorkoutActive.current = true;
-  }, [isWorkoutActive, activeSession]);
+  }, [isWorkoutActive, hasActiveSession]);
 
   useEffect(() => () => {
     if (suppressTimer.current) {
@@ -182,7 +186,7 @@ export function WorkoutMiniBar() {
   }));
 
   // Unmount completely when no workout or on splash screen
-  if (!isWorkoutActive || !activeSession || isOnSplashScreen || suppressMiniBar) {
+  if (!isWorkoutActive || !hasActiveSession || isOnSplashScreen || suppressMiniBar) {
     return null;
   }
 
@@ -206,8 +210,7 @@ export function WorkoutMiniBar() {
     setShowCancelModal(false);
   };
 
-  const workoutName = activeSession?.name || 'Workout in progress';
-  const currentExercise = getCurrentExerciseName(activeSession);
+  const workoutName = sessionName || 'Workout in progress';
   const elapsed = formatElapsedTime(elapsedSeconds);
 
   return (

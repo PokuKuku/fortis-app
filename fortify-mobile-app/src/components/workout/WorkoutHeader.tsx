@@ -5,9 +5,13 @@ import { useTheme } from '@/src/contexts/ThemeContext';
 import { Colors } from '@/constants/Colors';
 import { Spacing, BorderRadius, FontSizes } from '@/constants/Sizes';
 import { scale, moderateScale, responsiveValue } from '@/src/utils/responsive';
-import { formatElapsedTime } from '@/src/hooks/useElapsedTime';
+import { formatElapsedTime, useElapsedTime } from '@/src/hooks/useElapsedTime';
 import { formatRestTime } from '@/src/hooks/useRestTimerTick';
-import { useWorkoutStore } from '@/src/store/workoutStore';
+import {
+  useWorkoutStore,
+  getRestTimerColor,
+  getRestTimerBackgroundColor,
+} from '@/src/store/workoutStore';
 import { MuscleHeatmap } from './MuscleHeatmap';
 import type { MuscleKey } from '@/src/utils/muscleTaxonomy';
 import * as Haptics from 'expo-haptics';
@@ -53,67 +57,81 @@ interface WorkoutHeaderTopBarProps {
   onTimerSettingsPress: () => void;
   onRestTimerPress: () => void;
   showCompactTimers: boolean;
-  elapsed: number;
-  displaySeconds: number;
-  restTimerColor: string;
-  restTimerBgColor: string;
 }
 
 interface WorkoutHeaderDetailsProps {
   onRestTimerPress: () => void;
   muscleLevels?: Partial<Record<MuscleKey, number>>;
-  elapsed: number;
-  displaySeconds: number;
-  restTimerColor: string;
-  restTimerBgColor: string;
   workoutName?: string | null;
 }
 
-export function WorkoutHeaderTopBar({
-  onCancelPress,
-  onTimerSettingsPress,
-  onRestTimerPress,
-  showCompactTimers,
-  elapsed,
-  displaySeconds,
-  restTimerColor,
-  restTimerBgColor,
-}: WorkoutHeaderTopBarProps) {
-  const { colors, isDark } = useTheme();
-  const { isTourActive, activeStepId } = useInAppTour();
+interface WorkoutTimersRowProps {
+  compact: boolean;
+  onRestTimerPress: () => void;
+  anchorRestTimer?: boolean;
+}
 
-  const themedStyles = {
-    clockButton: {
-      backgroundColor: isDark ? 'rgba(163, 163, 163, 0.2)' : 'rgba(0, 0, 0, 0.06)',
-    },
-    cancelButton: {
-      backgroundColor: isDark ? colors.errorOverlay : 'rgba(239, 68, 68, 0.1)',
-    },
-    elapsedTime: { color: colors.textPrimary },
-    separator: { color: colors.textTertiary },
-  };
+/**
+ * Elapsed workout time + rest timer button.
+ *
+ * This is the only part of the active workout UI that changes every second, so it
+ * owns the per-second subscriptions itself. Keeping them here (instead of in the
+ * screen) means a tick re-renders this small row, not the screen, the exercise list
+ * or the muscle heatmap.
+ */
+function WorkoutTimersRow({ compact, onRestTimerPress, anchorRestTimer = false }: WorkoutTimersRowProps) {
+  const { colors } = useTheme();
+  const elapsed = useElapsedTime();
+  const remainingSeconds = useWorkoutStore(s => s.restTimer.remainingSeconds);
+  const totalSeconds = useWorkoutStore(s => s.restTimer.totalSeconds);
+  const idleSeconds = useWorkoutStore(
+    s => s.restTimerNextStartSeconds ?? s.restTimerSettings.normalSeconds
+  );
+
+  const hasRestCountdown = remainingSeconds > 0;
+  const displaySeconds = hasRestCountdown ? remainingSeconds : idleSeconds;
+  const restTimerColor = hasRestCountdown
+    ? getRestTimerColor(remainingSeconds, totalSeconds)
+    : colors.textSecondary;
+  const restTimerBgColor = hasRestCountdown
+    ? getRestTimerBackgroundColor(remainingSeconds, totalSeconds)
+    : 'rgba(156, 163, 175, 0.2)';
 
   const handleRestTimerPress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     onRestTimerPress();
   };
 
-  const shouldAnchorRestTimerSettings = isTourActive && activeStepId === 'rest_timer_settings';
-  const shouldAnchorWorkoutClose = isTourActive && activeStepId === 'close_active_workout';
+  const restTimerButton = (
+    <Pressable
+      onPress={handleRestTimerPress}
+      style={[
+        styles.restTimerButton,
+        { backgroundColor: restTimerBgColor },
+        compact && styles.restTimerButtonCompact,
+      ]}
+    >
+      <Text
+        style={[
+          styles.restTimerText,
+          { color: restTimerColor },
+          compact && styles.restTimerTextCompact,
+        ]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+      >
+        {formatRestTime(displaySeconds)}
+      </Text>
+    </Pressable>
+  );
 
-  const wrapAnchor = (
-    enabled: boolean,
-    id: string,
-    node: ReactElement,
-    onTourPress?: () => void,
-  ) => enabled ? <TourAnchor id={id} onTourPress={onTourPress}>{node}</TourAnchor> : node;
-
-  const renderTimers = (compact: boolean) => (
+  return (
     <View style={[styles.timersRowBase, compact ? styles.timersRowCompact : styles.timersRow]}>
       <Text
         style={[
           styles.elapsedTime,
-          themedStyles.elapsedTime,
+          { color: colors.textPrimary },
           compact && styles.elapsedTimeCompact,
           !compact && elapsed >= 3600 && styles.elapsedTimeSmall,
         ]}
@@ -126,35 +144,46 @@ export function WorkoutHeaderTopBar({
       <Text
         style={[
           styles.separator,
-          themedStyles.separator,
+          { color: colors.textTertiary },
           compact && styles.separatorCompact,
         ]}
       >
         |
       </Text>
-      <Pressable
-        onPress={handleRestTimerPress}
-        style={[
-          styles.restTimerButton,
-          { backgroundColor: restTimerBgColor },
-          compact && styles.restTimerButtonCompact,
-        ]}
-      >
-          <Text
-            style={[
-              styles.restTimerText,
-              { color: restTimerColor },
-              compact && styles.restTimerTextCompact,
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-          >
-            {formatRestTime(displaySeconds)}
-          </Text>
-      </Pressable>
+      {anchorRestTimer ? (
+        <TourAnchor id={TOUR_ANCHOR_IDS.restTimer}>{restTimerButton}</TourAnchor>
+      ) : restTimerButton}
     </View>
   );
+}
+
+export function WorkoutHeaderTopBar({
+  onCancelPress,
+  onTimerSettingsPress,
+  onRestTimerPress,
+  showCompactTimers,
+}: WorkoutHeaderTopBarProps) {
+  const { colors, isDark } = useTheme();
+  const { isTourActive, activeStepId } = useInAppTour();
+
+  const themedStyles = {
+    clockButton: {
+      backgroundColor: isDark ? 'rgba(163, 163, 163, 0.2)' : 'rgba(0, 0, 0, 0.06)',
+    },
+    cancelButton: {
+      backgroundColor: isDark ? colors.errorOverlay : 'rgba(239, 68, 68, 0.1)',
+    },
+  };
+
+  const shouldAnchorRestTimerSettings = isTourActive && activeStepId === 'rest_timer_settings';
+  const shouldAnchorWorkoutClose = isTourActive && activeStepId === 'close_active_workout';
+
+  const wrapAnchor = (
+    enabled: boolean,
+    id: string,
+    node: ReactElement,
+    onTourPress?: () => void,
+  ) => enabled ? <TourAnchor id={id} onTourPress={onTourPress}>{node}</TourAnchor> : node;
 
   return (
     <View style={styles.topContainer}>
@@ -178,7 +207,9 @@ export function WorkoutHeaderTopBar({
         )}
 
         <View style={styles.topCenter}>
-          {showCompactTimers ? renderTimers(true) : null}
+          {showCompactTimers ? (
+            <WorkoutTimersRow compact onRestTimerPress={onRestTimerPress} />
+          ) : null}
         </View>
 
         {wrapAnchor(
@@ -207,10 +238,6 @@ export function WorkoutHeaderTopBar({
 export function WorkoutHeaderDetails({
   onRestTimerPress,
   muscleLevels,
-  elapsed,
-  displaySeconds,
-  restTimerColor,
-  restTimerBgColor,
   workoutName,
 }: WorkoutHeaderDetailsProps) {
   const { colors } = useTheme();
@@ -219,19 +246,10 @@ export function WorkoutHeaderDetails({
   const workoutTitle = workoutName ?? fallbackWorkoutName;
 
   const themedStyles = {
-    elapsedTime: { color: colors.textPrimary },
-    separator: { color: colors.textTertiary },
     workoutName: { color: colors.textPrimary },
   };
 
-  const handleRestTimerPress = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    onRestTimerPress();
-  };
-
   const shouldAnchorRestTimer = isTourActive && activeStepId === 'rest_timer';
-  const wrapAnchor = (enabled: boolean, id: string, node: ReactElement) =>
-    enabled ? <TourAnchor id={id}>{node}</TourAnchor> : node;
 
   return (
     <View style={styles.detailsContainer}>
@@ -249,41 +267,11 @@ export function WorkoutHeaderDetails({
             </Text>
           )}
 
-          <View style={[styles.timersRowBase, styles.timersRow]}>
-          <Text
-            style={[
-              styles.elapsedTime,
-              themedStyles.elapsedTime,
-              elapsed >= 3600 && styles.elapsedTimeSmall,
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-          >
-            {formatElapsedTime(elapsed)}
-          </Text>
-            <Text style={[styles.separator, themedStyles.separator]}>|</Text>
-            {wrapAnchor(
-              shouldAnchorRestTimer,
-              TOUR_ANCHOR_IDS.restTimer,
-              <Pressable
-                onPress={handleRestTimerPress}
-                style={[
-                  styles.restTimerButton,
-                  { backgroundColor: restTimerBgColor },
-                ]}
-              >
-                <Text
-                  style={[styles.restTimerText, { color: restTimerColor }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                >
-                  {formatRestTime(displaySeconds)}
-                </Text>
-              </Pressable>
-            )}
-          </View>
+          <WorkoutTimersRow
+            compact={false}
+            onRestTimerPress={onRestTimerPress}
+            anchorRestTimer={shouldAnchorRestTimer}
+          />
         </View>
 
         <View style={styles.rightColumn}>

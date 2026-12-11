@@ -89,13 +89,16 @@ jest.mock('@/src/store/workoutStore', () => ({
   })),
 }));
 
-jest.mock('@/src/store/programsStore', () => ({
-  useProgramsStore: jest.fn(() => ({
+jest.mock('@/src/store/programsStore', () => {
+  const mockProgramsState = {
     programs: [],
     fetchPrograms: jest.fn(),
     isLoading: false,
-  })),
-}));
+  };
+  return {
+    useProgramsStore: jest.fn((selector: any) => selector(mockProgramsState)),
+  };
+});
 
 jest.mock('@/src/store/programProgressStore', () => ({
   useProgramProgressStore: jest.fn((selector: any) => selector({

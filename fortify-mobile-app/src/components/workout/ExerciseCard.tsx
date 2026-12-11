@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, Image } from 'react-native';
 import {
   ChevronDownIcon,
@@ -70,7 +70,7 @@ interface ExerciseCardProps {
   shouldAnchorTourSetControls?: boolean;
 }
 
-export function ExerciseCard({
+function ExerciseCardComponent({
   exerciseLocalId,
   useEditor = false,
   deferStickyNoteSave = false,
@@ -123,8 +123,21 @@ export function ExerciseCard({
 
   // Determine if checkboxes should be shown (defaults to !useEditor for backwards compatibility)
   const shouldShowCheckboxes = showCheckboxes ?? !useEditor;
-  // Use editor session or active session based on mode
-  const session = useWorkoutStore(s => useEditor ? s.editorSession : s.activeSession);
+  // Select only this card's exercise (and the few session fields it needs) rather than
+  // the whole session. Store updates keep unchanged exercises' object identity, so
+  // editing a set in another exercise doesn't re-render this card.
+  const exercise = useWorkoutStore(s =>
+    (useEditor ? s.editorSession : s.activeSession)?.exercises.find(e => e.localId === exerciseLocalId)
+  );
+  const sessionProgramWorkoutId = useWorkoutStore(s =>
+    (useEditor ? s.editorSession : s.activeSession)?.programWorkoutId
+  );
+  const sessionProgramId = useWorkoutStore(s =>
+    (useEditor ? s.editorSession : s.activeSession)?.programId
+  );
+  const sessionName = useWorkoutStore(s =>
+    (useEditor ? s.editorSession : s.activeSession)?.name
+  );
   const removeExercise = useWorkoutStore(s => useEditor ? s.removeEditorExercise : s.removeExercise);
   const updateExerciseNotes = useWorkoutStore(s => useEditor ? s.updateEditorExerciseNotes : s.updateExerciseNotes);
   const updateExerciseTarget = useWorkoutStore(s => useEditor ? s.updateEditorExerciseTarget : s.updateExerciseTarget);
@@ -155,7 +168,6 @@ export function ExerciseCard({
   const stickyNoteEditingRef = useRef(false);
   const shouldDeferStickyNoteSave = useEditor && deferStickyNoteSave;
 
-  const exercise = session?.exercises.find(e => e.localId === exerciseLocalId);
   const stickyNote = exercise
     ? (
       shouldDeferStickyNoteSave
@@ -226,10 +238,10 @@ export function ExerciseCard({
 
   // Fetch last performance for this exercise from previous sessions
   const performanceContext = useMemo(() => ({
-    programWorkoutId: session?.programWorkoutId,
-    programId: session?.programId,
-    workoutName: session?.name,
-  }), [session?.programWorkoutId, session?.programId, session?.name]);
+    programWorkoutId: sessionProgramWorkoutId,
+    programId: sessionProgramId,
+    workoutName: sessionName,
+  }), [sessionProgramWorkoutId, sessionProgramId, sessionName]);
 
   const { lastPerformance } = useLastExercisePerformance(
     exercise?.exerciseId,
@@ -919,3 +931,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
 });
+
+// Memoized: the active workout list re-renders often; a card only needs to re-render
+// when its own props or its own exercise in the store change.
+export const ExerciseCard = memo(ExerciseCardComponent);

@@ -22,12 +22,11 @@ import { useTheme } from '@/src/contexts/ThemeContext';
 import {
   useWorkoutStore,
   hasTemplateModifications,
-  getRestTimerColor,
-  getRestTimerBackgroundColor,
 } from '@/src/store/workoutStore';
 import { useProgramsStore } from '@/src/store/programsStore';
 import { useRestTimerTick } from '@/src/hooks/useRestTimerTick';
-import { useElapsedTime } from '@/src/hooks/useElapsedTime';
+import { getWorkoutElapsedSeconds } from '@/src/hooks/useElapsedTime';
+import { useStableCallback } from '@/src/hooks/useStableCallback';
 import { WorkoutHeaderDetails, WorkoutHeaderTopBar } from '@/src/components/workout/WorkoutHeader';
 import { ExerciseCard } from '@/src/components/workout/ExerciseCard';
 import { NumberPadModal } from '@/src/components/workout/NumberPadModal';
@@ -44,7 +43,7 @@ import { RestTimerCompleteModal } from '@/src/components/workout/modals/RestTime
 import { SaveAsTemplateModal } from '@/src/components/workout/modals/SaveAsTemplateModal';
 import { useInAppTour } from '@/src/contexts/InAppTourContext';
 import { StainlessSteelPattern } from '@/components/StainlessSteelPattern';
-import { WorkoutSession } from '@/src/types/workout';
+import type { WorkoutExercise, WorkoutSession } from '@/src/types/workout';
 import type { Exercise } from '@/src/types/exercise';
 import { GlassButton } from '@/components/GlassButton';
 import { getExerciseById } from '@/src/services/exerciseService';
@@ -79,6 +78,16 @@ const DRAG_HANDLE_RADIUS = scale(2);
 const NUMBER_PAD_PADDING = scale(380);
 const HEADER_COLLAPSE_THRESHOLD = scale(48);
 
+/**
+ * Runs the rest timer countdown. Kept in its own component because the hook
+ * subscribes to the rest timer, which changes every second; calling it from the
+ * screen would re-render the whole screen on every tick.
+ */
+function RestTimerTicker() {
+  useRestTimerTick();
+  return null;
+}
+
 export default function ActiveWorkoutScreen() {
   const router = useRouter();
   const posthog = usePostHog();
@@ -86,8 +95,6 @@ export default function ActiveWorkoutScreen() {
   const { isTourActive, activeStepId, advanceStep, isScreenScrollLocked } = useInAppTour();
   const activeSession = useWorkoutStore(s => s.activeSession);
   const addExercises = useWorkoutStore(s => s.addExercises);
-  const workoutStartTime = useWorkoutStore(s => s.workoutStartTime);
-  const pausedElapsedSeconds = useWorkoutStore(s => s.pausedElapsedSeconds);
   const completedSessions = useWorkoutStore(s => s.completedSessions);
   const preparedTourSetStepRef = useRef<string | null>(null);
 
@@ -155,9 +162,7 @@ export default function ActiveWorkoutScreen() {
   };
   const cancelWorkout = useWorkoutStore(s => s.cancelWorkout);
   const finishWorkout = useWorkoutStore(s => s.finishWorkout);
-  const restTimer = useWorkoutStore(s => s.restTimer);
   const restTimerSettings = useWorkoutStore(s => s.restTimerSettings);
-  const restTimerNextStartSeconds = useWorkoutStore(s => s.restTimerNextStartSeconds);
   const updateRestTimerSettings = useWorkoutStore(s => s.updateRestTimerSettings);
   const isNumberPadVisible = useWorkoutStore(s => s.activeNumberPad !== null);
   const numberPadInputType = useWorkoutStore(s => s.activeNumberPad?.inputType ?? 'weight');
@@ -177,7 +182,6 @@ export default function ActiveWorkoutScreen() {
   const updateWorkoutTemplate = useProgramsStore(s => s.updateWorkoutTemplate);
   const updateProgramWorkout = useProgramsStore(s => s.updateProgramWorkout);
   const { runProFeature } = useProFeatureGate();
-  const elapsed = useElapsedTime();
 
   const templateForSession = useMemo(() => {
     if (!activeSession?.programId) return null;
@@ -199,15 +203,6 @@ export default function ActiveWorkoutScreen() {
   const canUpdateProgramWorkout = !!programForSession && !!programWorkoutForSession && hasSessionTemplateModifications;
   const [showHeaderDetails, setShowHeaderDetails] = useState(true);
   const headerDetailsVisibleRef = useRef(true);
-  const idleSeconds = restTimerNextStartSeconds ?? restTimerSettings.normalSeconds;
-  const hasRestCountdown = restTimer.remainingSeconds > 0;
-  const displaySeconds = hasRestCountdown ? restTimer.remainingSeconds : idleSeconds;
-  const restTimerColor = hasRestCountdown
-    ? getRestTimerColor(restTimer.remainingSeconds, restTimer.totalSeconds)
-    : colors.textSecondary;
-  const restTimerBgColor = hasRestCountdown
-    ? getRestTimerBackgroundColor(restTimer.remainingSeconds, restTimer.totalSeconds)
-    : 'rgba(156, 163, 175, 0.2)';
 
   const handleDismiss = () => {
     if (isNavigating.current) return;
@@ -336,9 +331,6 @@ export default function ActiveWorkoutScreen() {
     };
   }, [showRestTimerComplete, isBlockingModalOpen]);
 
-  // Initialize rest timer tick
-  useRestTimerTick();
-
   useFocusEffect(
     useCallback(() => {
       setAddExerciseSuspended(false);
@@ -423,7 +415,7 @@ export default function ActiveWorkoutScreen() {
     isNavigating.current = true;
     posthog.capture('workout_cancelled', {
       exercise_count: activeSession?.exercises?.length ?? 0,
-      elapsed_seconds: elapsed,
+      elapsed_seconds: getWorkoutElapsedSeconds(),
     });
     cancelWorkout();
     setShowCancelModal(false);
@@ -575,9 +567,7 @@ export default function ActiveWorkoutScreen() {
       const completedExercises = activeSession?.exercises.filter(exercise =>
         exercise.sets.some(set => set.isCompleted)
       ).length ?? 0;
-      const durationSeconds = workoutStartTime
-        ? Math.max(0, Math.floor((Date.now() - workoutStartTime) / 1000) + pausedElapsedSeconds)
-        : Math.max(0, Math.floor(pausedElapsedSeconds));
+      const durationSeconds = getWorkoutElapsedSeconds();
       setFinishSnapshot({ durationSeconds, completedExercises });
       setShowFinishModal(true);
     }, 150);
@@ -607,6 +597,8 @@ export default function ActiveWorkoutScreen() {
   const finishWorkoutAndNavigate = async () => {
     if (isNavigating.current) return;
     isNavigating.current = true;
+    // Read before finishWorkout(), which resets the workout timer.
+    const elapsed = getWorkoutElapsedSeconds();
     posthog.capture('workout_completed', {
       exercise_count: activeSession?.exercises?.length ?? 0,
       elapsed_seconds: elapsed,
@@ -808,22 +800,27 @@ export default function ActiveWorkoutScreen() {
     );
   };
 
-  const renderExerciseCard = ({ item, index }: any) => {
-    const card = (
+  // Stable identities so memoized ExerciseCards skip re-rendering when this screen
+  // re-renders for a change that doesn't touch their exercise.
+  const onReplaceExercise = useStableCallback(handleReplaceExercise);
+  const onViewExerciseDetails = useStableCallback(handleViewExerciseDetails);
+  const onVoiceLog = useStableCallback(handleVoiceLog);
+
+  const renderExerciseCard = useCallback(
+    ({ item, index }: { item: WorkoutExercise; index: number }) => (
       <ExerciseCard
         exerciseLocalId={item.localId}
-        onReplace={handleReplaceExercise}
-        onViewDetails={handleViewExerciseDetails}
-        onVoiceLog={handleVoiceLog}
+        onReplace={onReplaceExercise}
+        onViewDetails={onViewExerciseDetails}
+        onVoiceLog={onVoiceLog}
         completedSetTint="success"
         shouldAnchorVoiceButton={index === 0}
         shouldAnchorSetTarget={index === 0}
         shouldAnchorTourSetControls={index === 0}
       />
-    );
-
-    return card;
-  };
+    ),
+    [onReplaceExercise, onViewExerciseDetails, onVoiceLog]
+  );
 
   // Footer with action buttons
   const renderFooter = () => (
@@ -883,6 +880,7 @@ export default function ActiveWorkoutScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.container, themedStyles.container]}>
+      <RestTimerTicker />
       <StainlessSteelPattern />
 
       <KeyboardAvoidingView
@@ -903,10 +901,6 @@ export default function ActiveWorkoutScreen() {
               onTimerSettingsPress={() => setShowTimerSettingsModal(true)}
               onRestTimerPress={handleRestTimerPress}
               showCompactTimers={!showHeaderDetails}
-              elapsed={elapsed}
-              displaySeconds={displaySeconds}
-              restTimerColor={restTimerColor}
-              restTimerBgColor={restTimerBgColor}
             />
 
             <View style={[styles.headerDivider, themedStyles.headerDivider]} />
@@ -928,10 +922,6 @@ export default function ActiveWorkoutScreen() {
             <WorkoutHeaderDetails
               onRestTimerPress={handleRestTimerPress}
               muscleLevels={muscleLevels}
-              elapsed={elapsed}
-              displaySeconds={displaySeconds}
-              restTimerColor={restTimerColor}
-              restTimerBgColor={restTimerBgColor}
               workoutName={activeSession?.name ?? null}
             />
           }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { memo, useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Pressable, Animated as RNAnimated } from 'react-native';
 import { CheckIcon, TrashIcon } from 'react-native-heroicons/outline';
 import { Swipeable } from 'react-native-gesture-handler';
@@ -74,7 +74,7 @@ interface SetRowProps {
   shouldAnchorTourSetControls?: boolean;
 }
 
-export function SetRow({
+function SetRowComponent({
   exerciseLocalId,
   setLocalId,
   setIndex,
@@ -155,7 +155,11 @@ export function SetRow({
   const allowAutoFill = !useEditor || shouldShowCheckboxes;
   const allowApplyToRemaining = true;
   // Use editor session or active session based on mode
-  const session = useWorkoutStore(s => useEditor ? s.editorSession : s.activeSession);
+  // Select only this row's exercise, not the whole session, so editing another
+  // exercise doesn't re-render this row.
+  const exercise = useWorkoutStore(s =>
+    (useEditor ? s.editorSession : s.activeSession)?.exercises.find(e => e.localId === exerciseLocalId)
+  );
   const updateSet = useWorkoutStore(s => useEditor ? s.updateEditorSet : s.updateSet);
   const completeSet = useWorkoutStore(s => useEditor ? s.completeEditorSet : s.completeSet);
   const updateSetType = useWorkoutStore(s => useEditor ? s.updateEditorSetType : s.updateSetType);
@@ -282,7 +286,6 @@ export function SetRow({
   }, [isRepsActive]);
 
   // Find the current set
-  const exercise = session?.exercises.find(e => e.localId === exerciseLocalId);
   const set = exercise?.sets.find(s => s.localId === setLocalId);
 
 
@@ -1051,3 +1054,6 @@ const styles = StyleSheet.create({
     letterSpacing: INPUT_LETTER_SPACING,
   },
 });
+
+// Memoized: rows re-render only when their props or their own exercise change.
+export const SetRow = memo(SetRowComponent);

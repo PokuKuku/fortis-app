@@ -2,6 +2,19 @@ import { useState, useEffect } from 'react';
 import { useWorkoutStore } from '@/src/store/workoutStore';
 
 /**
+ * Elapsed workout seconds right now, read straight from the store.
+ * Use this in event handlers instead of subscribing to a per-second tick.
+ * When paused, workoutStartTime is null and pausedElapsedSeconds holds the total.
+ */
+export function getWorkoutElapsedSeconds(): number {
+  const { workoutStartTime, pausedElapsedSeconds } = useWorkoutStore.getState();
+  if (!workoutStartTime) {
+    return Math.max(0, Math.floor(pausedElapsedSeconds || 0));
+  }
+  return Math.max(0, Math.floor((Date.now() - workoutStartTime) / 1000) + pausedElapsedSeconds);
+}
+
+/**
  * Hook to track elapsed time since workout started
  * Updates every second, handles pause state
  * Returns elapsed time in seconds

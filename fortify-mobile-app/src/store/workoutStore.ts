@@ -4,6 +4,7 @@
  * Central state management for active workout sessions.
  * Handles offline-first persistence to AsyncStorage.
  */
+import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { getScopedItem, setScopedItem, removeScopedItem } from '@/src/utils/scopedStorage';
@@ -52,6 +53,21 @@ import {
 
 // Module-level lock to prevent rapid double-clicks from creating multiple sessions
 let isStartingWorkout = false;
+
+// Set edits, completions and reorders arrive in quick bursts while logging. Writing the
+// whole session to AsyncStorage on every one of them is wasted JS-thread work, so those
+// writes are coalesced into one trailing write. Explicit persistSession() calls (workout
+// start, migrations) and app backgrounding write immediately, so no edit is lost when
+// the app is suspended or killed from the app switcher.
+export const PERSIST_SESSION_DEBOUNCE_MS = 300;
+let persistSessionTimer: ReturnType<typeof setTimeout> | null = null;
+
+const cancelScheduledPersistSession = (): boolean => {
+  if (!persistSessionTimer) return false;
+  clearTimeout(persistSessionTimer);
+  persistSessionTimer = null;
+  return true;
+};
 const STREAK_PAUSES_PER_MONTH = 3;
 
 type StreakPausePeriod = {
@@ -632,7 +648,11 @@ export const useWorkoutStore = create<WorkoutState>()(
         ...(options?.extraState ?? {}),
       });
       if (options?.persist !== false) {
-        void get().persistSession();
+        cancelScheduledPersistSession();
+        persistSessionTimer = setTimeout(() => {
+          persistSessionTimer = null;
+          void get().persistSession();
+        }, PERSIST_SESSION_DEBOUNCE_MS);
       }
       return nextSession;
     };
@@ -2284,6 +2304,8 @@ export const useWorkoutStore = create<WorkoutState>()(
     },
 
     persistSession: async () => {
+      // An immediate write supersedes any pending debounced one.
+      cancelScheduledPersistSession();
       const { activeSession, isTourSimulation } = get();
       if (!activeSession || isTourSimulation) return;
 
@@ -2298,6 +2320,8 @@ export const useWorkoutStore = create<WorkoutState>()(
     },
 
     clearPersistedSession: async () => {
+      // Drop a pending debounced write so it can't re-save a finished/cancelled session.
+      cancelScheduledPersistSession();
       try {
         await removeScopedItem(ACTIVE_WORKOUT_KEY);
       } catch (error) {
@@ -3823,6 +3847,14 @@ export const useWorkoutStore = create<WorkoutState>()(
     },
   })})
 );
+
+// Flush a pending debounced session write as soon as the app leaves the foreground.
+AppState.addEventListener('change', (nextState) => {
+  if (nextState === 'active') return;
+  if (cancelScheduledPersistSession()) {
+    void useWorkoutStore.getState().persistSession();
+  }
+});
 
 // ========================================
 // Helper Selectors

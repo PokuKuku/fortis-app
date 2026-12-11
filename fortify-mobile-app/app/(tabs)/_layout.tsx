@@ -140,7 +140,9 @@ export default function TabLayout() {
   const startTourWorkoutSimulation = useWorkoutStore(s => s.startTourWorkoutSimulation);
   const showFirstWorkoutStreakModal = useWorkoutStore(s => s.showFirstWorkoutStreakModal);
   const dismissFirstWorkoutStreakModal = useWorkoutStore(s => s.dismissFirstWorkoutStreakModal);
-  const { programs, fetchPrograms, isLoading: isProgramsLoading } = useProgramsStore();
+  const programs = useProgramsStore(s => s.programs);
+  const fetchPrograms = useProgramsStore(s => s.fetchPrograms);
+  const isProgramsLoading = useProgramsStore(s => s.isLoading);
   const loadProgramProgress = useProgramProgressStore(s => s.loadProgress);
   const startPreset = useStartPresetStore(s => s.preset);
   const setStartPreset = useStartPresetStore(s => s.setPreset);
@@ -342,10 +344,10 @@ export default function TabLayout() {
   }, [hasTourFinished, isDeferredHydrationComplete, loadProgramProgress]);
 
   // AI Store
-  const { conversation } = useAIStore();
-  const hasActiveChat =
-    pathname !== '/ai/chat' &&
-    (conversation?.messages.length ?? 0) > 0;
+  // Select only the boolean this layout needs; the whole AI store changes on every
+  // chat keystroke/stream update and would re-render the tab layout each time.
+  const hasConversationMessages = useAIStore(s => (s.conversation?.messages.length ?? 0) > 0);
+  const hasActiveChat = pathname !== '/ai/chat' && hasConversationMessages;
   const fabOpacity = useRef(new Animated.Value(1)).current;
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(false);
   const [exerciseName, setExerciseName] = useState('');
