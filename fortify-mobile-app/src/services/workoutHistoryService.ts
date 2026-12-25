@@ -120,34 +120,75 @@ async function savePendingQueue(queue: PendingSyncItem[]): Promise<void> {
   }
 }
 
+// Queue changes are read-modify-write, so they run one at a time. Otherwise a workout
+// queued while another change is being saved would be overwritten and lost.
+let pendingQueueUpdate: Promise<void> = Promise.resolve();
+
+function updatePendingQueue(
+  update: (queue: PendingSyncItem[]) => PendingSyncItem[]
+): Promise<void> {
+  const run = pendingQueueUpdate.then(async () => {
+    const queue = await loadPendingQueue();
+    const nextQueue = update(queue);
+    if (nextQueue !== queue) {
+      await savePendingQueue(nextQueue);
+    }
+  });
+  pendingQueueUpdate = run.catch(() => undefined);
+  return run;
+}
+
 /**
- * Add a session to the pending sync queue
+ * Add a session to the pending sync queue, replacing any older copy of it
  */
 async function addToPendingQueue(session: WorkoutSession): Promise<void> {
-  const queue = await loadPendingQueue();
-
-  // Check if already in queue (by localId)
-  const exists = queue.some(item => item.session.localId === session.localId);
-  if (exists) {
-    return;
-  }
-
-  queue.push({
-    session,
-    queuedAt: new Date().toISOString(),
-    retryCount: 0,
+  await updatePendingQueue((queue) => {
+    const existing = queue.find(item => item.session.localId === session.localId);
+    return [
+      ...queue.filter(item => item !== existing),
+      {
+        session,
+        queuedAt: new Date().toISOString(),
+        retryCount: existing?.retryCount ?? 0,
+      },
+    ];
   });
-
-  await savePendingQueue(queue);
 }
 
 /**
  * Remove a session from the pending sync queue
  */
 async function removeFromPendingQueue(localId: string): Promise<void> {
-  const queue = await loadPendingQueue();
-  const filtered = queue.filter(item => item.session.localId !== localId);
-  await savePendingQueue(filtered);
+  await updatePendingQueue((queue) =>
+    queue.some(item => item.session.localId === localId)
+      ? queue.filter(item => item.session.localId !== localId)
+      : queue
+  );
+}
+
+// Workouts being synced directly (not through the queue) right now.
+const directSyncIds = new Set<string>();
+
+/**
+ * Queue saved workouts that never reached the cloud and are missing from the queue,
+ * e.g. because the app was closed during the first upload.
+ */
+export async function queueUnsyncedSessions(sessions: WorkoutSession[]): Promise<void> {
+  const unsynced = sessions.filter(session =>
+    !session.isSynced
+    && session.completedAt
+    && !directSyncIds.has(session.localId)
+    && session.exercises.some(ex => ex.sets.some(set => set.isCompleted))
+  );
+  if (unsynced.length === 0) return;
+
+  await updatePendingQueue((queue) => {
+    const queuedIds = new Set(queue.map(item => item.session.localId));
+    const missing = unsynced.filter(session => !queuedIds.has(session.localId));
+    if (missing.length === 0) return queue;
+    const queuedAt = new Date().toISOString();
+    return [...queue, ...missing.map(session => ({ session, queuedAt, retryCount: 0 }))];
+  });
 }
 
 /**
@@ -339,10 +380,30 @@ function calculateDuration(session: WorkoutSession): number | null {
   return Math.floor((end - start) / 1000);
 }
 
+// Uploads of the same workout run one at a time. Overlapping uploads could both see a
+// session without sets and insert the sets twice.
+const uploadsByLocalId = new Map<string, Promise<unknown>>();
+
+async function uploadSession(
+  session: WorkoutSession,
+  userId: string
+): Promise<{ success: boolean; error?: string }> {
+  const previous = uploadsByLocalId.get(session.localId) ?? Promise.resolve();
+  const upload = previous.then(() => performUpload(session, userId));
+  uploadsByLocalId.set(session.localId, upload);
+  try {
+    return await upload;
+  } finally {
+    if (uploadsByLocalId.get(session.localId) === upload) {
+      uploadsByLocalId.delete(session.localId);
+    }
+  }
+}
+
 /**
  * Upload a workout session to Supabase
  */
-async function uploadSession(
+async function performUpload(
   session: WorkoutSession,
   userId: string
 ): Promise<{ success: boolean; error?: string }> {
@@ -358,6 +419,65 @@ async function uploadSession(
 
     if (completedSetCount === 0) {
       return { success: true };
+    }
+
+    // Already uploaded: only the name can change after a workout is finished.
+    const { data: uploadedSession, error: uploadedSessionError } = await supabase
+      .from('workout_sessions')
+      .select('id, name')
+      .eq('local_id', session.localId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (uploadedSessionError) {
+      throw uploadedSessionError;
+    }
+
+    if (uploadedSession) {
+      const { count: uploadedSetCount, error: countError } = await supabase
+        .from('workout_sets')
+        .select('*', { count: 'exact', head: true })
+        .eq('session_id', uploadedSession.id);
+
+      if (countError) {
+        throw countError;
+      }
+
+      if (uploadedSession.name !== session.name) {
+        const { error: renameError } = await supabase
+          .from('workout_sessions')
+          .update({ name: session.name })
+          .eq('id', uploadedSession.id)
+          .eq('user_id', userId);
+
+        if (renameError) {
+          throw renameError;
+        }
+      }
+
+      if (uploadedSetCount && uploadedSetCount > 0) {
+        return { success: true };
+      }
+    }
+
+    // Resolve every exercise before writing anything, so a workout is never saved with
+    // some of its sets missing.
+    const exerciseIds = session.exercises.map(ex => ex.exerciseId);
+    const customSyncResult = await syncCustomExercisesToSupabase(exerciseIds, userId);
+    if (!customSyncResult.success) {
+      console.error('Failed to sync custom exercises:', customSyncResult.error);
+    }
+
+    // Handles RapidAPI ID → UUID mapping
+    const exerciseIdMap = await resolveExerciseIds(session.exercises, customSyncResult.remoteIdMap);
+    const unresolvedExercises = session.exercises.filter(ex =>
+      !exerciseIdMap.has(ex.exerciseId) && ex.sets.some(set => set.isCompleted)
+    );
+    if (unresolvedExercises.length > 0) {
+      return {
+        success: false,
+        error: `Could not match exercises: ${unresolvedExercises.map(ex => ex.exerciseName).join(', ')}`,
+      };
     }
 
     // Insert the workout session
@@ -454,16 +574,6 @@ async function uploadSession(
       throw new Error('No session ID available for set sync');
     }
 
-    // Collect exercise IDs and sync custom exercises first
-    const exerciseIds = session.exercises.map(ex => ex.exerciseId);
-    const customSyncResult = await syncCustomExercisesToSupabase(exerciseIds, userId);
-    if (!customSyncResult.success) {
-      console.error('Failed to sync custom exercises:', customSyncResult.error);
-      // Continue anyway - standard exercises should still work
-    }
-
-    // Resolve exercise IDs to Supabase UUIDs (handles RapidAPI ID → UUID mapping)
-    const exerciseIdMap = await resolveExerciseIds(session.exercises, customSyncResult.remoteIdMap);
     const exerciseMeta = await getAllExercises();
     const exerciseMetaById = new Map<string, ExerciseWithSource>();
     exerciseMeta.forEach((exercise) => {
@@ -479,15 +589,12 @@ async function uploadSession(
     // Insert all sets for each exercise
     const setsToInsert: WorkoutSetInsert[] = [];
     let globalOrderIndex = 0;
-    let skippedIncomplete = 0;
-    let skippedUnresolved = 0;
 
     for (const exercise of session.exercises) {
       // Get the Supabase UUID for this exercise
       const resolvedExerciseId = exerciseIdMap.get(exercise.exerciseId);
       if (!resolvedExerciseId) {
-        skippedUnresolved += exercise.sets.filter(s => s.isCompleted).length;
-        continue;
+        continue; // Only exercises without completed sets can be unresolved here
       }
 
       const exerciseMetaEntry = exerciseMetaById.get(exercise.exerciseId);
@@ -497,7 +604,6 @@ async function uploadSession(
 
       for (const set of exercise.sets) {
         if (!set.isCompleted) {
-          skippedIncomplete++;
           continue; // Only sync completed sets
         }
 
@@ -596,6 +702,17 @@ const isAbortError = (error: unknown): boolean => {
 export async function syncWorkoutSession(
   session: WorkoutSession
 ): Promise<{ success: boolean; queued?: boolean; error?: string }> {
+  directSyncIds.add(session.localId);
+  try {
+    return await syncSessionNow(session);
+  } finally {
+    directSyncIds.delete(session.localId);
+  }
+}
+
+async function syncSessionNow(
+  session: WorkoutSession
+): Promise<{ success: boolean; queued?: boolean; error?: string }> {
   if (!session.completedAt) {
     return { success: false, error: 'Session not completed' };
   }
@@ -632,6 +749,8 @@ export async function syncWorkoutSession(
     await addToPendingQueue(session);
     return { success: false, queued: true, error: result.error };
   }
+
+  await removeFromPendingQueue(session.localId);
 
   const insightsResult = await refreshTrainingInsights();
   if (!insightsResult.success) {
@@ -675,7 +794,7 @@ export async function processPendingQueue(): Promise<{
   let processed = 0;
   let failed = 0;
   const syncedLocalIds: string[] = [];
-  const remainingQueue: PendingSyncItem[] = [];
+  const attempts = new Map<string, { queuedAt: string; success: boolean }>();
 
   for (const item of queue) {
     // Rehydrate dates
@@ -688,20 +807,23 @@ export async function processPendingQueue(): Promise<{
     };
 
     const result = await uploadSession(session, user.id);
+    attempts.set(session.localId, { queuedAt: item.queuedAt, success: result.success });
 
     if (result.success) {
       processed++;
       syncedLocalIds.push(session.localId);
     } else {
       failed++;
-      remainingQueue.push({
-        ...item,
-        retryCount: item.retryCount + 1,
-      });
     }
   }
 
-  await savePendingQueue(remainingQueue);
+  // Apply the results to the current queue: workouts may have been queued, edited or
+  // deleted during the uploads.
+  await updatePendingQueue((currentQueue) => currentQueue.flatMap((item) => {
+    const attempt = attempts.get(item.session.localId);
+    if (!attempt || attempt.queuedAt !== item.queuedAt) return [item];
+    return attempt.success ? [] : [{ ...item, retryCount: item.retryCount + 1 }];
+  }));
 
   if (syncedLocalIds.length > 0) {
     const insightsResult = await refreshTrainingInsights();
@@ -929,7 +1051,7 @@ export async function getPendingSyncSessions(): Promise<WorkoutSession[]> {
  * Clear the pending sync queue
  */
 export async function clearPendingQueue(): Promise<void> {
-  await savePendingQueue([]);
+  await updatePendingQueue(() => []);
 }
 
 /**

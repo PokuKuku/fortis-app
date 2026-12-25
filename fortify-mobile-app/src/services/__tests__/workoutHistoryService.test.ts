@@ -66,7 +66,12 @@ describe('workoutHistoryService custom exercise sync', () => {
 
     const capturedSets: Array<Record<string, unknown>> = [];
 
+    const existingSessionQuery: any = {
+      eq: jest.fn(() => existingSessionQuery),
+      maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+    };
     const workoutSessionsTable = {
+      select: jest.fn(() => existingSessionQuery),
       insert: jest.fn(() => ({
         select: jest.fn(() => ({
           single: jest.fn().mockResolvedValue({ data: { id: 'db-session-1' }, error: null }),

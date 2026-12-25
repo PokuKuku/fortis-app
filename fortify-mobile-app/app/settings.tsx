@@ -189,7 +189,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const exerciseLibraryNavigationRef = useRef(false);
   const { colors, isDark, mode, setMode, accentColor } = useTheme();
-  const { user, profile, signOut, updateProfile } = useAuth();
+  const { user, profile, signOut, updateProfile, backUpWorkouts } = useAuth();
   const { resetTourForDev } = useInAppTour();
   const {
     visible: devHomeTestControlsVisible,
@@ -528,6 +528,17 @@ export default function SettingsScreen() {
     }
   };
 
+  const confirmSignOutWithUnsavedWorkouts = (count: number) => new Promise<boolean>((resolve) => {
+    Alert.alert(
+      count === 1 ? '1 workout is not backed up' : `${count} workouts are not backed up`,
+      'Signing out now will permanently delete them from this device. Connect to the internet and try again to keep them.',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Sign Out Anyway', style: 'destructive', onPress: () => resolve(true) },
+      ],
+    );
+  });
+
   const handleSignOut = () => {
     console.log('[Settings] Sign out pressed');
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -547,6 +558,10 @@ export default function SettingsScreen() {
             console.log('[Settings] Sign out confirmed');
             setIsSigningOut(true);
             try {
+              const unsavedCount = await backUpWorkouts();
+              if (unsavedCount > 0 && !(await confirmSignOutWithUnsavedWorkouts(unsavedCount))) {
+                return;
+              }
               await signOut();
               console.log('[Settings] Sign out completed');
               router.replace('/onboarding/welcome');

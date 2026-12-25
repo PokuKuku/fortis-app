@@ -4,7 +4,7 @@ import { Buffer } from 'buffer';
 import * as FileSystem from 'expo-file-system';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured, clearSupabaseAuthStorage } from '@/src/lib/supabase';
-import { processPendingQueue, getPendingSyncCount, getPendingSyncSessions, fetchWorkoutHistory } from '@/src/services/workoutHistoryService';
+import { processPendingQueue, getPendingSyncCount, getPendingSyncSessions, fetchWorkoutHistory, queueUnsyncedSessions } from '@/src/services/workoutHistoryService';
 import { clearCachedWorkoutHistory, setCachedWorkoutHistory } from '@/src/services/workoutHistoryCache';
 import {
   flushProgramsPersistence,
@@ -75,6 +75,8 @@ export interface Profile {
   accent_color: AccentColorName | 'lime' | 'rose' | 'blue';
 }
 
+const SIGN_OUT_BACKUP_TIMEOUT_MS = 15_000;
+
 const readCachedProfile = async (userId: string): Promise<Profile | null> => {
   try {
     const rawProfile = await getScopedItem(AUTH_PROFILE_CACHE_KEY, userId);
@@ -109,6 +111,8 @@ export interface AuthContextValue {
   setAllowProfileCreation: (allow: boolean) => void;
   hydrateDeferredUserData: () => Promise<void>;
   syncPendingUserData: () => Promise<void>;
+  /** Tries to back up every saved workout and returns how many are still only on this device. */
+  backUpWorkouts: () => Promise<number>;
 
   // Auth methods
   signInWithEmail: (email: string, password: string) => Promise<{ error: Error | null }>;
@@ -336,11 +340,30 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const syncPendingUserData = useCallback(async () => {
+    // Before hydration, the saved history hasn't been compared with the cloud yet, so
+    // workouts that are already backed up could be queued again.
+    if (isDeferredHydrationComplete) {
+      await queueUnsyncedSessions(useWorkoutStore.getState().completedSessions);
+    }
     await Promise.allSettled([
       syncPendingWorkouts(),
       syncPendingPrograms(),
     ]);
-  }, [syncPendingPrograms, syncPendingWorkouts]);
+  }, [isDeferredHydrationComplete, syncPendingPrograms, syncPendingWorkouts]);
+
+  const backUpWorkouts = useCallback(async () => {
+    await queueUnsyncedSessions(useWorkoutStore.getState().completedSessions);
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      // The first call may join a sync that started before the workouts above were queued.
+      syncPendingWorkouts().then(syncPendingWorkouts),
+      new Promise<void>((resolve) => {
+        timeoutId = setTimeout(resolve, SIGN_OUT_BACKUP_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timeoutId);
+    return getPendingSyncCount();
+  }, [syncPendingWorkouts]);
 
   const hydrateDeferredUserData = useCallback(async () => {
     if (!user?.id || !profileResolved) return;
@@ -962,6 +985,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setAllowProfileCreation,
     hydrateDeferredUserData,
     syncPendingUserData,
+    backUpWorkouts,
     signInWithEmail,
     signUpWithEmail,
     signInWithGoogle,

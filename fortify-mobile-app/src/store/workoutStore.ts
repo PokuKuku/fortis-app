@@ -2544,6 +2544,7 @@ export const useWorkoutStore = create<WorkoutState>()(
       }
 
       let skippedSync = 0;
+      const uploads: Promise<string | null>[] = [];
 
       newSessions.forEach((session) => {
         const hasCustomExercise = session.exercises.some((exercise) =>
@@ -2553,10 +2554,20 @@ export const useWorkoutStore = create<WorkoutState>()(
           skippedSync += 1;
           return;
         }
-        syncWorkoutSession(session).catch((error) => {
-          console.warn('Failed to sync imported workout session:', error);
-        });
+        uploads.push(
+          syncWorkoutSession(session)
+            .then((result) => (result.success && !result.queued ? session.localId : null))
+            .catch((error) => {
+              console.warn('Failed to sync imported workout session:', error);
+              return null;
+            })
+        );
       });
+
+      // Mark them together so a large import doesn't rewrite the saved history per workout.
+      void Promise.all(uploads).then((localIds) =>
+        get().markSessionsSynced(localIds.filter((id): id is string => id !== null))
+      );
 
       return { imported: newSessions.length, skipped, skippedSync };
     },
@@ -2586,13 +2597,18 @@ export const useWorkoutStore = create<WorkoutState>()(
         console.warn('Failed to persist updated workout name:', error);
       }
 
-      // If the session is already synced, update in Supabase too
+      // Update the name in the cloud, or in the pending queue if it hasn't uploaded yet
       const updatedSession = updatedSessions.find((s) => s.localId === localId);
-      if (updatedSession?.isSynced) {
-        // Re-sync to update the name in the cloud
-        syncWorkoutSession(updatedSession).catch((error) => {
-          console.warn('Failed to sync updated workout name to cloud:', error);
-        });
+      if (updatedSession) {
+        syncWorkoutSession(updatedSession)
+          .then((result) => {
+            if (result.success && !result.queued) {
+              void get().markSessionsSynced([localId]);
+            }
+          })
+          .catch((error) => {
+            console.warn('Failed to sync updated workout name to cloud:', error);
+          });
       }
     },
 
