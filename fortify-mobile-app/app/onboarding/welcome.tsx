@@ -12,6 +12,7 @@ import { OnboardingDemoVideo } from '@/src/components/onboarding/OnboardingDemoV
 import { TOTAL_ONBOARDING_STEPS } from '@/src/constants/onboarding';
 import { BorderRadius, Spacing } from '@/constants/Sizes';
 import { AuthProviderButtons } from '@/src/components/auth/AuthProviderButtons';
+import { useFinishOnboarding } from '@/src/hooks/useFinishOnboarding';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { AnimatedFortifyLogo } from '@/components/AnimatedFortifyLogo';
 import { Typography } from '@/constants/Typography';
@@ -46,6 +47,7 @@ export default function OnboardingWelcomeScreen() {
   useOnboardingFunnelScreen('Welcome Screen');
 
   const router = useRouter();
+  const finishOnboarding = useFinishOnboarding();
   const navigation = useNavigation();
   const { returning } = useLocalSearchParams<{ returning?: string }>();
   const isReturning = returning === '1' || returning === 'true';
@@ -170,7 +172,7 @@ export default function OnboardingWelcomeScreen() {
     if (pendingOnboardingAuthCompletionResolved && hasPendingOnboardingAuthCompletion) {
       setShowSignInSheet(false);
       if (profile?.onboarding_completed === true) {
-        router.replace('/paywall-gate');
+        finishOnboarding();
       } else {
         router.replace({ pathname: '/auth', params: { onboarding: 'complete' } });
       }
@@ -191,6 +193,7 @@ export default function OnboardingWelcomeScreen() {
     console.log('[Routing] onboarding/welcome -> /(tabs)');
     router.replace('/(tabs)');
   }, [
+    finishOnboarding,
     isAuthenticated,
     isLoading,
     needsOnboarding,

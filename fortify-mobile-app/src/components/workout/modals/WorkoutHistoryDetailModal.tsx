@@ -17,8 +17,6 @@ import { getExerciseById } from '@/src/services/exerciseService';
 import { getModalWidth } from '@/src/utils/responsive';
 import { getSetVolume } from '@/src/utils/workoutVolume';
 import { useProgramsStore } from '@/src/store/programsStore';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
 
 // UUID v4 pattern: 8-4-4-4-12 hex characters
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,10 +98,6 @@ export function WorkoutHistoryDetailModal({
   const { bodyweightKg } = useLatestBodyweight();
   const weightUnits = useWorkoutStore((state) => state.weightUnits);
   const createWorkoutTemplate = useProgramsStore((state) => state.createWorkoutTemplate);
-  const workoutTemplateCount = useProgramsStore((state) => (
-    state.programs.filter((program) => program.isTemplate).length
-  ));
-  const { canCreateWorkoutTemplate, runProFeature } = useProFeatureGate();
   const modalStyles = useModalStyles();
 
   // Map of exerciseId -> resolved exercise name (for UUID exercise names)
@@ -318,22 +312,7 @@ export function WorkoutHistoryDetailModal({
 
   const handleCreateWorkoutPress = async () => {
     if (isCreatingWorkout || isWorkoutCreated) return;
-    if (canCreateWorkoutTemplate(workoutTemplateCount)) {
-      await createWorkoutFromHistory();
-      return;
-    }
-
-    await runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.workoutLimit,
-        params: {
-          source: 'history_detail',
-          action: 'create_workout_from_history',
-          workoutTemplateCount,
-        },
-      },
-      createWorkoutFromHistory
-    );
+    await createWorkoutFromHistory();
   };
 
   return (

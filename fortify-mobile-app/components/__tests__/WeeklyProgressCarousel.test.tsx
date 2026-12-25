@@ -5,7 +5,6 @@ import { format } from 'date-fns';
 import { ThemeProvider } from '@/src/contexts/ThemeContext';
 import { WeeklyProgressCarousel } from '@/src/components/program/WeeklyProgressCarousel';
 import { StreakPercentileCelebrationModal } from '@/src/components/retention/StreakPercentileCelebrationModal';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
 import { useWorkoutStore } from '@/src/store/workoutStore';
 import {
   DEV_HOME_TEST_CONTROLS_VISIBLE_KEY,
@@ -14,15 +13,6 @@ import {
 import { getScopedItem, removeScopedItem, setScopedItem } from '@/src/utils/scopedStorage';
 import { saveDevHomeTestControlsVisible } from '@/src/services/devPreferencesService';
 
-const mockRunProFeature = jest.fn();
-let mockIsPro = false;
-
-jest.mock('@/src/components/superwall/useProFeatureGate', () => ({
-  useProFeatureGate: jest.fn(() => ({
-    isPro: mockIsPro,
-    runProFeature: mockRunProFeature,
-  })),
-}));
 
 jest.mock('@/src/components/tour/TourAnchor', () => ({
   TourAnchor: ({ children }: { children: React.ReactNode }) => children,
@@ -39,11 +29,9 @@ jest.mock('expo-haptics', () => ({
   notificationAsync: jest.fn(() => Promise.resolve()),
 }));
 
-describe('WeeklyProgressCarousel streak paywall', () => {
+describe('WeeklyProgressCarousel streak', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
-    mockIsPro = false;
-    mockRunProFeature.mockResolvedValue(false);
     useWorkoutStore.getState().resetStore();
     await Promise.all([
       removeScopedItem(PENDING_HOME_WORKOUT_CELEBRATION_KEY),
@@ -53,31 +41,6 @@ describe('WeeklyProgressCarousel streak paywall', () => {
 
   afterEach(() => {
     jest.useRealTimers();
-  });
-
-  it('opens the workout streak placement from the Go Pro button', () => {
-    const { getByLabelText } = render(
-      <ThemeProvider>
-        <WeeklyProgressCarousel
-          scheduleDays={[1, 2, 3]}
-          sessions={[]}
-          onEditSchedule={jest.fn()}
-        />
-      </ThemeProvider>
-    );
-
-    fireEvent.press(getByLabelText('Go Pro to view workout streak'));
-
-    expect(mockRunProFeature).toHaveBeenCalledWith(
-      expect.objectContaining({
-        placement: PAYWALL_PLACEMENTS.workoutStreak,
-        params: expect.objectContaining({
-          action: 'view_workout_streak',
-          source: 'weekly_progress',
-        }),
-      }),
-      expect.any(Function),
-    );
   });
 
   it('consumes the day pop-in after the cold-start reveal', () => {
@@ -151,14 +114,13 @@ describe('WeeklyProgressCarousel streak paywall', () => {
 
     view.rerender(renderCarousel(true));
     expect(view.queryByTestId('weekly-progress-pending')).toBeNull();
-    expect(view.getByLabelText('Go Pro to view workout streak')).toBeTruthy();
+    expect(view.getByLabelText('Open workout streak options')).toBeTruthy();
     expect(view.UNSAFE_root.findAll((node: { props: Record<string, unknown> }) => (
       node.props.entering !== undefined
     )).length).toBeGreaterThan(0);
   });
 
-  it('opens streak options and pauses the streak for pro users', () => {
-    mockIsPro = true;
+  it('opens streak options and pauses the streak', () => {
     const today = new Date();
 
     const { getByLabelText, getByText } = render(
@@ -192,7 +154,6 @@ describe('WeeklyProgressCarousel streak paywall', () => {
   });
 
   it('previews a streak increase from the development-only test button', async () => {
-    mockIsPro = true;
     const today = new Date();
     await saveDevHomeTestControlsVisible(true);
 
@@ -224,7 +185,6 @@ describe('WeeklyProgressCarousel streak paywall', () => {
   });
 
   it('hides every home test control when the developer preference is disabled', async () => {
-    mockIsPro = true;
 
     const view = render(
       <ThemeProvider>
@@ -303,7 +263,6 @@ describe('WeeklyProgressCarousel streak paywall', () => {
   });
 
   it('replays both celebrations on the first focused visit after a scheduled workout', async () => {
-    mockIsPro = true;
     const completedAt = new Date();
     const completedSession = {
       localId: 'newly-completed-session',
@@ -393,7 +352,6 @@ describe('WeeklyProgressCarousel streak paywall', () => {
   });
 
   it('does not replay a stale celebration for a second workout on the same day', async () => {
-    mockIsPro = true;
     const firstCompletedAt = new Date('2026-08-06T09:00:00-04:00');
     const secondCompletedAt = new Date('2026-08-06T18:00:00-04:00');
     const sessions = [

@@ -1,7 +1,6 @@
-import { useEffect, useRef } from 'react';
 import { Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -11,12 +10,6 @@ import { AuthProvider } from '@/src/contexts/AuthContext';
 import { InAppTourProvider } from '@/src/contexts/InAppTourContext';
 import { ThemeProvider, useTheme } from '@/src/contexts/ThemeContext';
 import { ThemeAuthSync } from '@/src/components/theme/ThemeAuthSync';
-import { SuperwallProvider, useSuperwall } from 'expo-superwall';
-import type { PartialSuperwallOptions } from 'expo-superwall';
-import { SuperwallAuthSync } from '@/src/components/superwall/SuperwallAuthSync';
-import { SuperwallDebugEvents } from '@/src/components/superwall/SuperwallDebugEvents';
-import { SuperwallPurchaseRecovery } from '@/src/components/superwall/SuperwallPurchaseRecovery';
-import { SubscriptionAccessGuard } from '@/src/components/superwall/SubscriptionAccessGuard';
 import { PostHogAuthSync } from '@/src/components/analytics/PostHogAuthSync';
 import { PostHogRouteTracker } from '@/src/components/analytics/PostHogRouteTracker';
 import { AppUpdatePromptCoordinator } from '@/src/components/app/AppUpdatePromptCoordinator';
@@ -25,7 +18,6 @@ import { PostHogErrorBoundary, PostHogProvider } from 'posthog-react-native';
 import { posthog } from '@/src/config/posthog';
 import { WorkoutRetentionCoordinator } from '@/src/components/retention/WorkoutRetentionCoordinator';
 import { OnboardingProgramCoordinator } from '@/src/components/onboarding/OnboardingProgramCoordinator';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
 import { configureStreakFreezeNotificationPresentation } from '@/src/services/streakFreezeNotifications';
 
 const PAGE_TRANSITION = {
@@ -42,26 +34,6 @@ const ONBOARDING_TRANSITION = {
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 configureStreakFreezeNotificationPresentation();
-
-function PostSignUpPaywallPreloader() {
-  const { isConfigured, isLoading, preloadPaywalls } = useSuperwall((state) => ({
-    isConfigured: state.isConfigured,
-    isLoading: state.isLoading,
-    preloadPaywalls: state.preloadPaywalls,
-  }));
-  const hasPreloadedRef = useRef(false);
-
-  useEffect(() => {
-    if (hasPreloadedRef.current || !isConfigured || isLoading) return;
-
-    hasPreloadedRef.current = true;
-    void preloadPaywalls([PAYWALL_PLACEMENTS.postSignUp]).catch(() => {
-      // Preloading is an optimization; the paywall gate still handles presentation failures.
-    });
-  }, [isConfigured, isLoading, preloadPaywalls]);
-
-  return null;
-}
 
 function RootErrorFallback() {
   const { colors } = useTheme();
@@ -108,10 +80,6 @@ function ThemedAppContent({
     >
     <PostHogErrorBoundary fallback={RootErrorFallback}>
       <AuthProvider>
-        <SuperwallAuthSync />
-        <SuperwallDebugEvents />
-        <SuperwallPurchaseRecovery />
-        <SubscriptionAccessGuard />
         <PostHogAuthSync />
         <PostHogRouteTracker />
         <AppUpdatePromptCoordinator />
@@ -136,13 +104,6 @@ function ThemedAppContent({
                 // TabLayout owns the branded startup wipe so the native stack must
                 // not add a competing fade underneath it.
                 animation: 'none',
-                gestureEnabled: false,
-              }}
-            />
-            <Stack.Screen
-              name="paywall-gate"
-              options={{
-                ...PAGE_TRANSITION,
                 gestureEnabled: false,
               }}
             />
@@ -526,41 +487,9 @@ export default function RootLayout() {
     </ThemeProvider>
   );
 
-  const shouldBypassAppTransactionCheck =
-    Platform.OS === 'ios' &&
-    __DEV__ &&
-    process.env.EXPO_PUBLIC_BYPASS_APP_TRANSACTION_CHECK === 'true';
-
-  const superwallOptions: PartialSuperwallOptions = {
-    // Enable this only for local iOS StoreKit testing in development.
-    shouldBypassAppTransactionCheck,
-    // Observe purchases that might complete outside of Superwall's paywall UI.
-    shouldObservePurchases: true,
-    logging: {
-      level: __DEV__ ? 'debug' : 'warn',
-      scopes: [
-        'configManager',
-        'network',
-        'productsManager',
-        'storeKitManager',
-        'placements',
-        'paywallPresentation',
-      ],
-    },
-  };
-
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SuperwallProvider
-        apiKeys={{ ios: 'pk_xnIb2AL4geeYhrACppkqM' }}
-        options={superwallOptions}
-        onConfigurationError={(error) => {
-          console.error('[Superwall] Configuration error:', error);
-        }}
-      >
-        <PostSignUpPaywallPreloader />
-        {appContent}
-      </SuperwallProvider>
+      {appContent}
     </GestureHandlerRootView>
   );
 }

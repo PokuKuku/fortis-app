@@ -3,6 +3,7 @@ import { act, render, waitFor } from '@testing-library/react-native';
 import StartupScreen from '@/app/index';
 
 const mockReplace = jest.fn();
+const mockFinishOnboarding = jest.fn();
 const mockUsePendingOnboardingAuthCompletion = jest.fn();
 const mockResetStartupReveal = jest.fn();
 const mockDownloadAsync = jest.fn(() => Promise.resolve());
@@ -15,6 +16,10 @@ const mockAuthState = {
   profile: { onboarding_completed: false } as { onboarding_completed: boolean } | null,
   profileResolved: true,
 };
+
+jest.mock('@/src/hooks/useFinishOnboarding', () => ({
+  useFinishOnboarding: () => mockFinishOnboarding,
+}));
 
 jest.mock('expo-router', () => ({
   usePathname: () => '/',

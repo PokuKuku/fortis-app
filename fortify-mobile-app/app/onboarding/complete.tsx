@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect } from '@react-navigation/native';
 import { GlassButton } from '@/components/GlassButton';
+import { useFinishOnboarding } from '@/src/hooks/useFinishOnboarding';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { SectionSkeleton } from '@/src/components/ui/TabPageSkeleton';
@@ -34,7 +35,6 @@ import {
 } from '@/src/utils/onboardingProgram';
 import {
   buildOnboardingConversionContext,
-  savePendingOnboardingConversionContext,
 } from '@/src/utils/onboardingConversion';
 import { markPendingOnboardingAuthCompletion } from '@/src/utils/onboardingAuthCompletion';
 import type { MuscleKey } from '@/src/utils/muscleTaxonomy';
@@ -239,6 +239,7 @@ export default function OnboardingCompleteScreen() {
   useOnboardingFunnelScreen('Onboarding Complete Page');
 
   const router = useRouter();
+  const finishOnboarding = useFinishOnboarding();
   const { colors, isDark } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const isCompactProgramPreview = windowWidth < 380;
@@ -962,7 +963,6 @@ export default function OnboardingCompleteScreen() {
         try {
           const conversionContext = buildOnboardingConversionContext(state);
           await prepareOnboardingProgram(state);
-          await savePendingOnboardingConversionContext(conversionContext);
           trackOnboardingFinished(conversionContext);
         } catch (programSpecError) {
           console.warn('[Onboarding] Failed to save pending program spec:', programSpecError);
@@ -977,14 +977,14 @@ export default function OnboardingCompleteScreen() {
       } catch (clearError) {
         console.warn('[Onboarding] Failed to clear local onboarding state:', clearError);
       }
-      router.replace('/paywall-gate');
+      finishOnboarding();
     } catch (error) {
       console.warn('[Onboarding] Failed to finalize onboarding:', error);
       didContinueRef.current = false;
     } finally {
       setIsSaving(false);
     }
-  }, [isAuthenticated, phase, prepareOnboardingProgram, profile, router, summaryAnim, updateProfile]);
+  }, [finishOnboarding, isAuthenticated, phase, prepareOnboardingProgram, profile, router, summaryAnim, updateProfile]);
 
   useEffect(() => {
     if (phase !== 'ready') return;

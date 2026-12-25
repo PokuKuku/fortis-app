@@ -23,7 +23,6 @@ import {
   type TourOverlayMode,
   type TourOverlayPlacement,
 } from '@/src/components/tour/TourOverlay';
-import { PAYWALL_PLACEMENTS, type PaywallPlacement } from '@/src/components/superwall/paywallPlacements';
 import {
   AI_CHAT_OVERVIEW_COPY,
   AI_TEXT_CHAT_TOUR_COPY,
@@ -510,26 +509,6 @@ const USER_DRIVEN_NAV_STEP_IDS: ReadonlySet<TourStepId> = new Set([
 ]);
 const ANCHOR_RECT_JITTER_PX = 2;
 
-const TOUR_PRO_GATE_BYPASS_STEPS: Partial<Record<PaywallPlacement, ReadonlySet<TourStepId>>> = {
-  [PAYWALL_PLACEMENTS.voiceExerciseAdd]: new Set([
-    'open_add_with_voice',
-    'voice_add_multiple',
-  ]),
-  [PAYWALL_PLACEMENTS.voiceSetLog]: new Set([
-    'open_voice_log',
-  ]),
-  [PAYWALL_PLACEMENTS.aiChat]: new Set([
-    'ai_chat_open',
-    'ai_text_chat_overview',
-    'ai_text_chat_result',
-    'ai_chat_overview',
-  ]),
-  [PAYWALL_PLACEMENTS.workoutLimit]: new Set([
-    'add_workout_routine',
-    'ai_text_chat_result',
-  ]),
-};
-
 const REMOVED_TOUR_STEP_REPLACEMENTS: Partial<Record<string, TourStepId>> = {
   add_with_voice: 'voice_add_multiple',
   confirm_add_with_voice: 'voice_add_multiple',
@@ -538,18 +517,6 @@ const REMOVED_TOUR_STEP_REPLACEMENTS: Partial<Record<string, TourStepId>> = {
 };
 const COLD_START_TOUR_RESUME_STEP_ID: TourStepId = 'support_overview';
 const TOUR_ANCHOR_FALLBACK_MS = 1200;
-
-export function shouldBypassProGateForTourState(params: {
-  activeStepId: TourStepId | null;
-  isTourActive: boolean;
-  placement: PaywallPlacement;
-}): boolean {
-  if (!params.isTourActive || !params.activeStepId) {
-    return false;
-  }
-
-  return Boolean(TOUR_PRO_GATE_BYPASS_STEPS[params.placement]?.has(params.activeStepId));
-}
 
 export function isProfileEligibleForInAppTour(
   profile: Pick<Profile, 'created_at' | 'in_app_tour_version'> | null
@@ -599,9 +566,8 @@ type InAppTourContextValue = {
   currentStepNumber: number | null;
   totalSteps: number;
   completeCurrentStepAction: () => void;
-  queueTourStartAfterPaywallClose: () => void;
+  queueTourStartAfterOnboarding: () => void;
   resetTourForDev: () => Promise<void>;
-  shouldBypassProGateForTour: (placement: PaywallPlacement) => boolean;
 };
 
 type TourAnchorAction = {
@@ -621,6 +587,10 @@ export function useInAppTour() {
   }
   return context;
 }
+
+// Shared so the context value stays the same across route changes. A new array would re-render
+// the tab layout in the middle of its transition and cut the animation short.
+const NO_ANCHOR_IDS: readonly TourAnchorId[] = [];
 
 export function InAppTourProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -648,7 +618,7 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
   const [isExitingTooltip, setIsExitingTooltip] = useState(false);
   const [anchorFallbackStepId, setAnchorFallbackStepId] = useState<TourStepId | null>(null);
   const [completedActionStepIds, setCompletedActionStepIds] = useState<Set<TourStepId>>(() => new Set());
-  const [pendingPaywallStartRequestedAt, setPendingPaywallStartRequestedAt] = useState<number | null>(null);
+  const [pendingTourStartRequestedAt, setPendingTourStartRequestedAt] = useState<number | null>(null);
   const persistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
   const serverSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const advancingStepIdRef = useRef<TourStepId | null>(null);
@@ -724,7 +694,7 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
   const isOverlayStepOnRoute = overlayStep ? isOnStepRoute(overlayStep.route) : false;
   const shouldRouteLockOverlayStep = overlayStep ? ROUTE_LOCKED_STEP_IDS.has(overlayStep.id) : false;
   const premeasureAnchorIds = useMemo<readonly TourAnchorId[]>(() => {
-    if (!isTourActive || !nextLogicalStep || !isOnStepRoute(nextLogicalStep.route)) return [];
+    if (!isTourActive || !nextLogicalStep || !isOnStepRoute(nextLogicalStep.route)) return NO_ANCHOR_IDS;
     return Array.from(new Set([
       nextLogicalStep.anchorId,
       nextLogicalStep.secondaryAnchorId,
@@ -983,7 +953,7 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
 
     setCompletedActionStepIds(new Set());
     // A branded cold-start wipe must never sit above the first tour step. This
-    // is visual-only; entitlement verification has already happened upstream.
+    // is visual-only.
     completeStartupReveal();
     void setTourStateAndPersist(next);
     posthog.capture('tour_started');
@@ -1225,8 +1195,7 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
   const isMainAppRoute =
     segments.length > 0 &&
     segments[0] !== 'onboarding' &&
-    segments[0] !== 'auth' &&
-    segments[0] !== 'paywall-gate';
+    segments[0] !== 'auth';
   // Completing or skipping a tour is permanent for an account. Tour versions track
   // the content that was shown to new users; they must not re-enroll existing users.
   const hasSeenServer = hasCompletedTourOnServer;
@@ -1248,11 +1217,11 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
     isLegacyAccountExcluded || hasSeenServer || tourState?.status === 'completed' || tourState?.status === 'skipped'
   );
 
-  const queueTourStartAfterPaywallClose = useCallback(() => {
-    // The paywall-to-tour handoff is not an app cold start. Mark the decorative
+  const queueTourStartAfterOnboarding = useCallback(() => {
+    // The onboarding-to-tour handoff is not an app cold start. Mark the decorative
     // reveal complete before Home mounts so it cannot cover or replay the tour.
     completeStartupReveal();
-    setPendingPaywallStartRequestedAt(Date.now());
+    setPendingTourStartRequestedAt(Date.now());
   }, []);
 
   const resetTourForDev = useCallback(async () => {
@@ -1277,20 +1246,20 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
     void run();
   }, [isEligibleForStart, startTour]);
 
-  // Prioritize starting the tour right after paywall close.
+  // Prioritize starting the tour right after onboarding.
   useEffect(() => {
-    if (pendingPaywallStartRequestedAt === null) return;
+    if (pendingTourStartRequestedAt === null) return;
 
     let cancelled = false;
     let retryTimeout: ReturnType<typeof setTimeout> | null = null;
-    const deadlineMs = pendingPaywallStartRequestedAt + 5000;
+    const deadlineMs = pendingTourStartRequestedAt + 5000;
 
     const attemptStart = async () => {
       if (cancelled) return;
       const hasSeenTour = isLegacyAccountExcluded || hasSeenServer || hasSeenLocal;
       if (hasSeenTour) {
         if (!cancelled) {
-          setPendingPaywallStartRequestedAt(null);
+          setPendingTourStartRequestedAt(null);
         }
         return;
       }
@@ -1308,7 +1277,7 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
         const didStart = await startTour();
         if (didStart) {
           if (!cancelled) {
-            setPendingPaywallStartRequestedAt(null);
+            setPendingTourStartRequestedAt(null);
           }
           return;
         }
@@ -1316,7 +1285,7 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
 
       if (Date.now() >= deadlineMs) {
         if (!cancelled) {
-          setPendingPaywallStartRequestedAt(null);
+          setPendingTourStartRequestedAt(null);
         }
         return;
       }
@@ -1342,7 +1311,7 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
     isMainAppRoute,
     isNewUserTourEligible,
     isTourActive,
-    pendingPaywallStartRequestedAt,
+    pendingTourStartRequestedAt,
     profile?.onboarding_completed,
     profileResolved,
     startTour,
@@ -1432,14 +1401,9 @@ export function InAppTourProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    queueTourStartAfterPaywallClose,
+    queueTourStartAfterOnboarding,
     resetTourForDev,
-    shouldBypassProGateForTour: (placement) => shouldBypassProGateForTourState({
-      activeStepId: logicalStep?.id ?? null,
-      isTourActive,
-      placement,
-    }),
-  }), [advanceStep, finishTour, hasTourFinished, isTourActive, isTourScreenScrollLocked, logicalStep, premeasureAnchorIds, queueTourStartAfterPaywallClose, registerAnchorAction, registerAnchorRect, resetTourForDev, unregisterAnchor, unregisterAnchorAction]);
+  }), [advanceStep, finishTour, hasTourFinished, isTourActive, isTourScreenScrollLocked, logicalStep, premeasureAnchorIds, queueTourStartAfterOnboarding, registerAnchorAction, registerAnchorRect, resetTourForDev, unregisterAnchor, unregisterAnchorAction]);
 
   const primaryAction = useMemo(() => {
     if (!isTourActive || !overlayStep) return null;

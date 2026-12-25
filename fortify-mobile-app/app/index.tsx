@@ -3,13 +3,14 @@ import { View, StyleSheet } from 'react-native';
 import { useRootNavigationState, useRouter } from 'expo-router';
 import { Asset } from 'expo-asset';
 import * as ExpoSplashScreen from 'expo-splash-screen';
+import { useFinishOnboarding } from '@/src/hooks/useFinishOnboarding';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { AnimatedFortifyLogo } from '@/components/AnimatedFortifyLogo';
 import { StainlessSteelPattern } from '@/components/StainlessSteelPattern';
 import { usePendingOnboardingAuthCompletion } from '@/src/utils/onboardingAuthCompletion';
 import { resetStartupReveal } from '@/src/utils/startupReveal';
-type StartupRoute = '/onboarding/welcome' | '/onboarding' | '/paywall-gate' | '/(tabs)';
+type StartupRoute = '/onboarding/welcome' | '/onboarding' | '/(tabs)';
 const ONBOARDING_DEMO_VIDEO = require('../assets/videos/FortifyDemo.mov');
 const SPLASH_LOGO_SHINE_DURATION_MS = 600;
 
@@ -17,19 +18,13 @@ const resolveStartupRoute = ({
   isAuthenticated,
   needsOnboarding,
   hasProfile,
-  hasPendingOnboardingCompletion,
 }: {
   isAuthenticated: boolean;
   needsOnboarding: boolean;
   hasProfile: boolean;
-  hasPendingOnboardingCompletion: boolean;
 }): StartupRoute => {
   if (!isAuthenticated) {
     return '/onboarding/welcome';
-  }
-
-  if (hasPendingOnboardingCompletion) {
-    return '/paywall-gate';
   }
 
   if (!hasProfile || needsOnboarding) {
@@ -41,6 +36,7 @@ const resolveStartupRoute = ({
 
 export default function SplashScreen() {
   const router = useRouter();
+  const finishOnboarding = useFinishOnboarding();
   const rootNavigationState = useRootNavigationState();
   const { colors, isLoading: isThemeLoading } = useTheme();
   const { isAuthResolved, isAuthenticated, needsOnboarding, profile, profileResolved } = useAuth();
@@ -77,7 +73,7 @@ export default function SplashScreen() {
     if (isAuthenticated && hasPendingOnboardingAuthCompletion) {
       hasNavigatedRef.current = true;
       if (profile?.onboarding_completed === true) {
-        router.replace('/paywall-gate');
+        finishOnboarding();
       } else {
         router.replace({ pathname: '/auth', params: { onboarding: 'complete' } });
       }
@@ -88,7 +84,6 @@ export default function SplashScreen() {
       isAuthenticated,
       needsOnboarding,
       hasProfile: Boolean(profile),
-      hasPendingOnboardingCompletion: false,
     });
     hasNavigatedRef.current = true;
     if (nextRoute === '/(tabs)') {
@@ -98,6 +93,7 @@ export default function SplashScreen() {
     }
     router.replace(nextRoute);
   }, [
+    finishOnboarding,
     logoShineComplete,
     isThemeLoading,
     isAuthResolved,

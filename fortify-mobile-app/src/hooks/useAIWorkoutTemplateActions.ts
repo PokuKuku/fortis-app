@@ -7,8 +7,6 @@ import { useProgramsStore } from '@/src/store/programsStore';
 import { useWorkoutStore } from '@/src/store/workoutStore';
 import { getExerciseById } from '@/src/services/exerciseService';
 import { normalizeAIWorkoutTemplateMetadata } from '@/src/utils/aiWorkoutTemplateMetadata';
-import { PAYWALL_PLACEMENTS, type PaywallPlacement } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import type { Program } from '@/src/types/workout';
 
 interface UseAIWorkoutTemplateActionsOptions {
@@ -16,7 +14,6 @@ interface UseAIWorkoutTemplateActionsOptions {
   conversationId?: string | null;
   markWorkoutTemplateSaved?: (messageId: string, templateId: string) => Promise<void>;
   onWorkoutTemplateSaved?: (messageId: string, templateId: string) => void;
-  saveWorkoutPlacement?: PaywallPlacement;
   useProvidedExerciseIds?: (message: AIConversationMessage) => boolean;
   getAiPayloadVersion?: (message: AIConversationMessage) => string | null | undefined;
   getSimulatedTemplateId?: (message: AIConversationMessage) => string | null | undefined;
@@ -27,7 +24,6 @@ export function useAIWorkoutTemplateActions({
   conversationId,
   markWorkoutTemplateSaved,
   onWorkoutTemplateSaved,
-  saveWorkoutPlacement = PAYWALL_PLACEMENTS.workoutLimit,
   useProvidedExerciseIds,
   getAiPayloadVersion,
   getSimulatedTemplateId,
@@ -40,7 +36,6 @@ export function useAIWorkoutTemplateActions({
   const setPreviewProgram = useProgramsStore((state) => state.setPreviewProgram);
   const startWorkoutFromPlan = useWorkoutStore((state) => state.startWorkoutFromPlan);
   const isWorkoutActive = useWorkoutStore((state) => state.isWorkoutActive);
-  const { canCreateWorkoutTemplate, runProFeature } = useProFeatureGate();
 
   const [savingWorkoutMessageId, setSavingWorkoutMessageId] = useState<string | null>(null);
   const [updatingWorkoutMessageId, setUpdatingWorkoutMessageId] = useState<string | null>(null);
@@ -225,29 +220,9 @@ export function useAIWorkoutTemplateActions({
       }
     };
 
-    if (!canCreateWorkoutTemplate(savedWorkoutTemplateCount)) {
-      await runProFeature(
-        {
-          placement: saveWorkoutPlacement,
-          params: {
-            source: 'ai_workout_template',
-            action: 'save_workout_template',
-            workoutTemplateCount: savedWorkoutTemplateCount,
-            messageId: message.id,
-          },
-        },
-        saveTemplate,
-      );
-      return;
-    }
-
     await saveTemplate();
   }, [
-    canCreateWorkoutTemplate,
     ensureWorkoutTemplateSaved,
-    runProFeature,
-    savedWorkoutTemplateCount,
-    saveWorkoutPlacement,
     savingWorkoutMessageId,
     startingWorkoutMessageId,
     updatingWorkoutMessageId,

@@ -38,8 +38,6 @@ import { scale, moderateScale } from '@/src/utils/responsive';
 import { getInsightChartMapping, getInsightEvidenceOrder } from '@/src/utils/insightChartMapping';
 import { getMuscleDisplayName, normalizeMuscle } from '@/src/utils/muscleTaxonomy';
 import { requestAIDataSharingConsent } from '@/src/services/aiConsentService';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import { AccentShadowCard } from '@/src/components/ui/AccentShadowCard';
 import { posthog } from '@/src/config/posthog';
 import { completeNewUserChecklistTask } from '@/src/utils/newUserChecklist';
@@ -818,7 +816,6 @@ export default function InsightsScreen() {
   });
   const { exercises } = useExercises({ enabled: !isTourActive });
   const sendMessage = useAIStore((state) => state.sendMessage);
-  const { runProFeature } = useProFeatureGate();
   const { user } = useAuth();
   const askFortifyInFlightRef = useRef(false);
   const exerciseLibraryNavigationRef = useRef(false);
@@ -964,28 +961,15 @@ export default function InsightsScreen() {
     askFortifyInFlightRef.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     try {
-      await runProFeature(
-        {
-          placement: PAYWALL_PLACEMENTS.insightAskFortify,
-          params: {
-            source: 'insights',
-            action: 'ask_fortify',
-            insightId: insight.id,
-            insightType: insight.type,
-          },
-        },
-        async () => {
-          const allowed = await requestAIDataSharingConsent();
-          if (!allowed) {
-            askFortifyInFlightRef.current = false;
-            return false;
-          }
-          posthog.capture('ask_fortify_used');
-          await completeNewUserChecklistTask('ask_fortify_insight', user?.id ?? null);
-          void sendMessage('FORTIS_ANALYST', prompt, { insightId: insight.id });
-          router.push({ pathname: '/ai/chat', params: { mode: 'chat' } });
-        },
-      );
+      const allowed = await requestAIDataSharingConsent();
+      if (!allowed) {
+        askFortifyInFlightRef.current = false;
+        return false;
+      }
+      posthog.capture('ask_fortify_used');
+      await completeNewUserChecklistTask('ask_fortify_insight', user?.id ?? null);
+      void sendMessage('FORTIS_ANALYST', prompt, { insightId: insight.id });
+      router.push({ pathname: '/ai/chat', params: { mode: 'chat' } });
     } catch (error) {
       console.error('[Insights] Failed to open Ask Fortify', error);
     } finally {

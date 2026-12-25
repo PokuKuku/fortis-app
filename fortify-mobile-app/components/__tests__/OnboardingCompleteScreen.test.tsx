@@ -4,6 +4,7 @@ import OnboardingCompleteScreen from '@/app/onboarding/complete';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockFinishOnboarding = jest.fn();
 const mockUpdateProfile = jest.fn();
 const mockClearOnboardingState = jest.fn();
 const mockClearInAppTourState = jest.fn();
@@ -19,6 +20,10 @@ const mockAuthState = {
     preferred_units?: string;
   },
 };
+
+jest.mock('@/src/hooks/useFinishOnboarding', () => ({
+  useFinishOnboarding: () => mockFinishOnboarding,
+}));
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({
@@ -102,7 +107,6 @@ jest.mock('@/src/services/inAppTourService', () => ({
 
 jest.mock('@/src/utils/onboardingConversion', () => ({
   buildOnboardingConversionContext: jest.fn(() => ({})),
-  savePendingOnboardingConversionContext: jest.fn(() => Promise.resolve()),
 }));
 
 jest.mock('@/src/utils/onboardingAuthCompletion', () => ({
@@ -275,7 +279,7 @@ describe('OnboardingCompleteScreen', () => {
 
     await waitFor(() => {
       expect(mockClearOnboardingState).toHaveBeenCalledTimes(1);
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
+      expect(mockFinishOnboarding).toHaveBeenCalled();
     });
   });
 
@@ -320,7 +324,7 @@ describe('OnboardingCompleteScreen', () => {
         full_name: 'Kwaku',
         onboarding_completed: true,
       }));
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
+      expect(mockFinishOnboarding).toHaveBeenCalled();
     });
   });
 });

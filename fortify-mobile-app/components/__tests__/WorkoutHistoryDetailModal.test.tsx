@@ -61,13 +61,6 @@ jest.mock('@/src/store/programsStore', () => ({
   }),
 }));
 
-jest.mock('@/src/components/superwall/useProFeatureGate', () => ({
-  useProFeatureGate: () => ({
-    canCreateWorkoutTemplate: mockCanCreateWorkoutTemplate,
-    runProFeature: mockRunProFeature,
-  }),
-}));
-
 jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light' },
   NotificationFeedbackType: { Success: 'success' },

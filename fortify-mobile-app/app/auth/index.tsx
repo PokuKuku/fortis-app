@@ -19,6 +19,7 @@ import { StainlessSteelPattern } from '@/components/StainlessSteelPattern';
 import { AnimatedFortifyLogo } from '@/components/AnimatedFortifyLogo';
 import { GlassButton } from '@/components/GlassButton';
 import { AuthProviderButtons } from '@/src/components/auth/AuthProviderButtons';
+import { useFinishOnboarding } from '@/src/hooks/useFinishOnboarding';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { Colors } from '@/constants/Colors';
@@ -60,6 +61,7 @@ const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number, label: string):
 
 export default function AuthWelcomeScreen() {
   const router = useRouter();
+  const finishOnboarding = useFinishOnboarding();
   const navigation = useNavigation();
   const {
     signInWithGoogle,
@@ -157,7 +159,7 @@ export default function AuthWelcomeScreen() {
       if (didFinalizeOnboardingAuthRef.current) return;
       didFinalizeOnboardingAuthRef.current = true;
       setFinalizationError(null);
-      router.replace('/paywall-gate');
+      finishOnboarding();
       return;
     }
 
@@ -249,7 +251,7 @@ export default function AuthWelcomeScreen() {
           try {
             await savePendingOnboardingProgramSpecUnlessGenerated(buildOnboardingProgramSpec(state));
           } catch (programSpecError) {
-            // Program generation is recoverable and must never block the paywall.
+            // Program generation is recoverable and must never block entry to the app.
             console.warn('[Auth] Failed to preserve onboarding program spec:', programSpecError);
           }
         }
@@ -267,7 +269,7 @@ export default function AuthWelcomeScreen() {
         }
 
         if (isMountedRef.current && isFocusedRef.current) {
-          router.replace('/paywall-gate');
+          finishOnboarding();
         }
       } catch (finalizeError) {
         didFinalizeOnboardingAuthRef.current = false;
@@ -285,6 +287,7 @@ export default function AuthWelcomeScreen() {
       }
     })();
   }, [
+    finishOnboarding,
     isAuthenticated,
     isFocused,
     isLoading,
@@ -318,13 +321,14 @@ export default function AuthWelcomeScreen() {
     }
 
     if (hasPendingCompletionIntent) {
-      router.replace('/paywall-gate');
+      finishOnboarding();
       return;
     }
 
     console.log('[Routing] auth/index -> /(tabs) (authenticated)');
     router.replace('/(tabs)');
   }, [
+    finishOnboarding,
     isAuthenticated,
     isFocused,
     isLoading,

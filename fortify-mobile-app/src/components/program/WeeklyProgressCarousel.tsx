@@ -26,8 +26,6 @@ import {
   type WeekProgressDay,
   type WorkoutScheduleHistoryEntry,
 } from '@/src/utils/workoutSchedule';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import { ACCENT_COLORS } from '@/src/utils/accentColors';
 import { useWorkoutStore } from '@/src/store/workoutStore';
 import { TourAnchor } from '@/src/components/tour/TourAnchor';
@@ -130,7 +128,6 @@ export function WeeklyProgressCarousel({
 }: WeeklyProgressCarouselProps) {
   const { colors, isDark } = useTheme();
   const { visible: showDevTestControls } = useDevHomeTestControlsVisibility();
-  const { isPro, runProFeature } = useProFeatureGate();
   const isStreakPaused = useWorkoutStore(s => s.isStreakPaused);
   const streakPausedAt = useWorkoutStore(s => s.streakPausedAt);
   const pausedStreakCount = useWorkoutStore(s => s.pausedStreakCount);
@@ -392,21 +389,6 @@ export function WeeklyProgressCarousel({
     }, 260);
   };
 
-  const handleWorkoutStreakUpgradePress = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    void runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.workoutStreak,
-        params: {
-          source: 'weekly_progress',
-          action: 'view_workout_streak',
-          streak,
-        },
-      },
-      () => true,
-    );
-  };
-
   const handleStreakPress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     setIsStreakModalVisible(true);
@@ -621,60 +603,44 @@ export function WeeklyProgressCarousel({
                 </Pressable>
               </>
             ) : null}
-            {isPro ? (
-              <View style={styles.streakControls}>
-                {__DEV__ && showDevTestControls ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Test streak increase"
-                    onPress={() => setDevStreakBoost((current) => current + 1)}
-                    style={({ pressed }) => [
-                      styles.streakTestButton,
-                      {
-                        backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
-                        borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.1)',
-                      },
-                      pressed && styles.streakInlinePressed,
-                    ]}
-                  >
-                    <Text style={[styles.streakTestText, { color: colors.textSecondary }]}>+1 Test</Text>
-                  </Pressable>
-                ) : null}
-                <TourAnchor id={TOUR_ANCHOR_IDS.streakCounter}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={isStreakPaused ? 'Workout streak paused' : 'Open workout streak options'}
-                    onPress={handleStreakPress}
-                    style={({ pressed }) => [
-                      styles.streakInline,
-                      pressed && styles.streakInlinePressed,
-                    ]}
-                  >
-                    <AnimatedStreakCounter
-                      value={celebrationDisplayedStreak}
-                      isPaused={isStreakPaused}
-                      textStyle={styles.streakText}
-                      celebrationKey={homeCelebrationToken}
-                      animateFromZeroOnMount={animateStreakFromZero}
-                    />
-                  </Pressable>
-                </TourAnchor>
-              </View>
-            ) : (
+            <View style={styles.streakControls}>
+              {__DEV__ && showDevTestControls ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Test streak increase"
+                  onPress={() => setDevStreakBoost((current) => current + 1)}
+                  style={({ pressed }) => [
+                    styles.streakTestButton,
+                    {
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                      borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.1)',
+                    },
+                    pressed && styles.streakInlinePressed,
+                  ]}
+                >
+                  <Text style={[styles.streakTestText, { color: colors.textSecondary }]}>+1 Test</Text>
+                </Pressable>
+              ) : null}
               <TourAnchor id={TOUR_ANCHOR_IDS.streakCounter}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Go Pro to view workout streak"
-                  onPress={handleWorkoutStreakUpgradePress}
+                  accessibilityLabel={isStreakPaused ? 'Workout streak paused' : 'Open workout streak options'}
+                  onPress={handleStreakPress}
                   style={({ pressed }) => [
-                    styles.streakUpgradeButton,
-                    pressed && styles.streakUpgradeButtonPressed,
+                    styles.streakInline,
+                    pressed && styles.streakInlinePressed,
                   ]}
                 >
-                  <Text style={styles.streakUpgradeText}>Go Pro</Text>
+                  <AnimatedStreakCounter
+                    value={celebrationDisplayedStreak}
+                    isPaused={isStreakPaused}
+                    textStyle={styles.streakText}
+                    celebrationKey={homeCelebrationToken}
+                    animateFromZeroOnMount={animateStreakFromZero}
+                  />
                 </Pressable>
               </TourAnchor>
-            )}
+            </View>
           </View>
         </View>
         <FlatList
@@ -1015,28 +981,6 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(20),
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-  },
-  streakUpgradeButton: {
-    minHeight: scale(30),
-    paddingHorizontal: scale(12),
-    borderRadius: scale(15),
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: ACCENT_COLORS.amber.base,
-    borderWidth: 1,
-    borderColor: ACCENT_COLORS.amber.light,
-  },
-  streakUpgradeButtonPressed: {
-    opacity: 0.82,
-    transform: [{ scale: 0.98 }],
-  },
-  streakUpgradeText: {
-    color: '#1C1403',
-    fontFamily: 'BankGothicBT-Medium',
-    fontSize: moderateScale(11),
-    fontWeight: '900',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
   },
   daysRow: {
     flexDirection: 'row',

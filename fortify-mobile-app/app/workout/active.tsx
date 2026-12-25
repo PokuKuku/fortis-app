@@ -54,8 +54,6 @@ import { useAuth } from '@/src/contexts/AuthContext';
 import { completeNewUserChecklistTask } from '@/src/utils/newUserChecklist';
 import * as Haptics from 'expo-haptics';
 import { MicrophoneIcon } from 'react-native-heroicons/outline';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import { resolveActiveNumberPadSetUpdates } from '@/src/utils/activeWorkoutNumberPad';
 
 const HORIZONTAL_PADDING = scale(Spacing['2xl']);
@@ -181,7 +179,6 @@ export default function ActiveWorkoutScreen() {
   const programs = useProgramsStore(s => s.programs);
   const updateWorkoutTemplate = useProgramsStore(s => s.updateWorkoutTemplate);
   const updateProgramWorkout = useProgramsStore(s => s.updateProgramWorkout);
-  const { runProFeature } = useProFeatureGate();
 
   const templateForSession = useMemo(() => {
     if (!activeSession?.programId) return null;
@@ -437,45 +434,33 @@ export default function ActiveWorkoutScreen() {
   const handleOpenVoiceAdd = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     posthog.capture('voice_add_used');
-    await runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.voiceExerciseAdd,
-        params: {
-          source: 'active_workout',
-          action: 'open_voice_exercise_add',
-          exerciseCount: activeSession?.exercises.length ?? 0,
-        },
-      },
-      async () => {
-        if (isTourActive) {
-          setShowVoiceAddSheet(true);
-          return;
-        }
+    if (isTourActive) {
+      setShowVoiceAddSheet(true);
+      return;
+    }
 
-        const permission = await ensureMicrophonePermission();
-        if (permission.granted) {
-          setShowVoiceAddSheet(true);
-          return;
-        }
+    const permission = await ensureMicrophonePermission();
+    if (permission.granted) {
+      setShowVoiceAddSheet(true);
+      return;
+    }
 
-        Alert.alert(
-          'Microphone access required',
-          permission.canAskAgain
-            ? 'Microphone access is required to add exercises by voice.'
-            : 'Microphone access is off. Enable it in Settings to add exercises by voice.',
-          permission.canAskAgain
-            ? [{ text: 'OK' }]
-            : [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Open Settings',
-                  onPress: () => {
-                    void openMicrophoneSettings();
-                  },
-                },
-              ]
-        );
-      },
+    Alert.alert(
+      'Microphone access required',
+      permission.canAskAgain
+        ? 'Microphone access is required to add exercises by voice.'
+        : 'Microphone access is off. Enable it in Settings to add exercises by voice.',
+      permission.canAskAgain
+        ? [{ text: 'OK' }]
+        : [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: () => {
+                void openMicrophoneSettings();
+              },
+            },
+          ]
     );
   };
 
@@ -758,45 +743,33 @@ export default function ActiveWorkoutScreen() {
 
   // Exercise card renderer
   const handleVoiceLog = async (exerciseLocalId: string) => {
-    await runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.voiceSetLog,
-        params: {
-          source: 'active_workout',
-          action: 'open_voice_set_log',
-          exerciseLocalId,
-        },
-      },
-      async () => {
-        if (isTourActive && activeStepId === 'open_voice_log') {
-          advanceStep();
-          return;
-        }
+    if (isTourActive && activeStepId === 'open_voice_log') {
+      advanceStep();
+      return;
+    }
 
-        const permission = await ensureMicrophonePermission();
-        if (permission.granted) {
-          setVoiceExerciseLocalId(exerciseLocalId);
-          return;
-        }
+    const permission = await ensureMicrophonePermission();
+    if (permission.granted) {
+      setVoiceExerciseLocalId(exerciseLocalId);
+      return;
+    }
 
-        Alert.alert(
-          'Microphone access required',
-          permission.canAskAgain
-            ? 'Microphone access is required to use voice logging.'
-            : 'Microphone access is off. Enable it in Settings to use voice logging.',
-          permission.canAskAgain
-            ? [{ text: 'OK' }]
-            : [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Open Settings',
-                  onPress: () => {
-                    void openMicrophoneSettings();
-                  },
-                },
-              ]
-        );
-      },
+    Alert.alert(
+      'Microphone access required',
+      permission.canAskAgain
+        ? 'Microphone access is required to use voice logging.'
+        : 'Microphone access is off. Enable it in Settings to use voice logging.',
+      permission.canAskAgain
+        ? [{ text: 'OK' }]
+        : [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: () => {
+                void openMicrophoneSettings();
+              },
+            },
+          ]
     );
   };
 

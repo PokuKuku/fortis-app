@@ -37,7 +37,7 @@ const VOICES: AICoachVoice[] = ['marin', 'cedar', 'coral', 'verse'];
 const PERSONALITIES: AICoachPersonality[] = ['supportive', 'direct', 'drill_sergeant', 'hype', 'roast', 'custom'];
 const MAX_SECONDS_PER_SESSION = Math.max(60, Number(Deno.env.get('AI_REALTIME_MAX_SESSION_SECONDS') ?? '1800'));
 const MAX_SECONDS_PER_DAY = Math.max(MAX_SECONDS_PER_SESSION, Number(Deno.env.get('AI_REALTIME_MAX_DAY_SECONDS') ?? '7200'));
-const VOICE_COACH_RATE_LIMITS_ENABLED = false;
+const VOICE_COACH_RATE_LIMITS_ENABLED = true;
 const UNLIMITED_VOICE_COACH_SESSION_SECONDS = 19 * 60 * 60;
 const EFFECTIVE_MAX_SECONDS_PER_DAY = VOICE_COACH_RATE_LIMITS_ENABLED
   ? MAX_SECONDS_PER_DAY
@@ -440,21 +440,6 @@ async function fetchConversationDetail(
   };
 }
 
-async function hasPaidOrTrialAccess(adminClient: SupabaseClient, userId: string): Promise<boolean> {
-  const { data, error } = await adminClient
-    .from('subscriptions')
-    .select('status')
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  if (error) {
-    console.warn('[ai-realtime-session] subscription lookup failed', error.message);
-    return false;
-  }
-
-  return data?.status === 'active' || data?.status === 'trialing';
-}
-
 async function getUsageStatus(adminClient: SupabaseClient, userId: string) {
   const today = new Date().toISOString().slice(0, 10);
   const { data: existing, error: existingError } = await adminClient
@@ -815,11 +800,6 @@ Deno.serve(async (req: Request) => {
           maxSecondsPerSession: EFFECTIVE_MAX_SECONDS_PER_SESSION,
         },
       }, 200, origin);
-    }
-
-    const hasAccess = await hasPaidOrTrialAccess(adminClient, user.id);
-    if (!hasAccess) {
-      return errorResponse('Voice Coach requires an active trial or subscription.', 'SUBSCRIPTION_REQUIRED', 403, false, undefined, origin);
     }
 
     const preferences = normalizePreferences(body.preferences);

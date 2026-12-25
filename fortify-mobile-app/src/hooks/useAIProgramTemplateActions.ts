@@ -5,8 +5,6 @@ import * as Haptics from 'expo-haptics';
 import type { AIConversationMessage } from '@/src/types/ai';
 import { getExerciseById } from '@/src/services/exerciseService';
 import { useProgramsStore } from '@/src/store/programsStore';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import type { GeneratedProgramPayload } from '@/src/utils/onboardingProgram';
 import type { Program } from '@/src/types/workout';
 
@@ -21,7 +19,6 @@ export function useAIProgramTemplateActions({ conversationId, markProgramSaved }
   const programs = useProgramsStore((state) => state.programs);
   const createGeneratedProgram = useProgramsStore((state) => state.createGeneratedProgram);
   const setPreviewProgram = useProgramsStore((state) => state.setPreviewProgram);
-  const { canCreateProgram, runProFeature } = useProFeatureGate();
   const [savingProgramMessageId, setSavingProgramMessageId] = useState<string | null>(null);
   const [programSaveError, setProgramSaveError] = useState<string | null>(null);
 
@@ -85,15 +82,8 @@ export function useAIProgramTemplateActions({ conversationId, markProgramSaved }
       }
     };
 
-    if (!canCreateProgram(programs.filter((program) => !program.isTemplate).length)) {
-      await runProFeature({
-        placement: PAYWALL_PLACEMENTS.programLimit,
-        params: { source: 'ai_chat', action: 'save_program' },
-      }, save);
-      return;
-    }
     await save();
-  }, [canCreateProgram, conversationId, createGeneratedProgram, markProgramSaved, posthog, programs, runProFeature, savingProgramMessageId]);
+  }, [conversationId, createGeneratedProgram, markProgramSaved, posthog, savingProgramMessageId]);
 
   const handleOpenProgram = useCallback((message: AIConversationMessage) => {
     if (!message.savedProgramId) return;

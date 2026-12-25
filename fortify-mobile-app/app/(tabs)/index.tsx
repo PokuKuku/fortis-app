@@ -74,8 +74,6 @@ import {
   updatePendingOnboardingProgramSpec,
   type OnboardingProgramSpec,
 } from '@/src/utils/onboardingProgram';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import { ACCENT_COLORS, getContrastAccent } from '@/src/utils/accentColors';
 import {
   NEW_USER_CHECKLIST_EVENT,
@@ -1553,7 +1551,6 @@ export default function ProgramsScreen() {
   const duplicateWorkoutInStore = useProgramsStore(s => s.duplicateWorkoutTemplate);
   const appendTemplateToProgram = useProgramsStore(s => s.appendTemplateToProgram);
   const removeWorkoutFromProgram = useProgramsStore(s => s.removeWorkoutFromProgram);
-  const { canCreateProgram, canCreateWorkoutTemplate, runProFeature } = useProFeatureGate();
   const isProgramProgressLoaded = useProgramProgressStore(s => s.isLoaded);
   const progressByProgram = useProgramProgressStore(s => s.progressByProgram);
   const restartProgram = useProgramProgressStore(s => s.restartProgram);
@@ -2143,21 +2140,6 @@ export default function ProgramsScreen() {
         }
       };
 
-      if (!canCreateProgram(basePrograms.length)) {
-        await runProFeature(
-          {
-            placement: PAYWALL_PLACEMENTS.programLimit,
-            params: {
-              source: 'home',
-              action: 'duplicate_program',
-              programCount: basePrograms.length,
-            },
-          },
-          duplicateProgram,
-        );
-        return;
-      }
-
       await duplicateProgram();
     } else if (openKebab.type === 'workout' && openKebab.id !== null) {
       const duplicateWorkout = async () => {
@@ -2169,21 +2151,6 @@ export default function ProgramsScreen() {
           setShowToast(true);
         }
       };
-
-      if (!canCreateWorkoutTemplate(baseTemplates.length)) {
-        await runProFeature(
-          {
-            placement: PAYWALL_PLACEMENTS.workoutLimit,
-            params: {
-              source: 'home',
-              action: 'duplicate_workout_template',
-              workoutTemplateCount: baseTemplates.length,
-            },
-          },
-          duplicateWorkout,
-        );
-        return;
-      }
 
       await duplicateWorkout();
     }
@@ -2331,23 +2298,6 @@ export default function ProgramsScreen() {
   };
 
   const handleAddProgramPress = () => {
-    if (!canCreateProgram(basePrograms.length)) {
-      void runProFeature(
-        {
-          placement: PAYWALL_PLACEMENTS.programLimit,
-          params: {
-            source: 'home',
-            action: 'open_create_program',
-            programCount: basePrograms.length,
-          },
-        },
-        () => {
-          router.push('/programs/create');
-        },
-      );
-      return;
-    }
-
     router.push('/programs/create');
   };
 
@@ -2355,23 +2305,6 @@ export default function ProgramsScreen() {
   const handleAddWorkoutPress = () => {
     if (isTourActive && activeStepId === 'add_workout_routine') {
       router.push('/workout/create');
-      return;
-    }
-
-    if (!canCreateWorkoutTemplate(baseTemplates.length)) {
-      void runProFeature(
-        {
-          placement: PAYWALL_PLACEMENTS.workoutLimit,
-          params: {
-            source: 'home',
-            action: 'open_create_workout_template',
-            workoutTemplateCount: baseTemplates.length,
-          },
-        },
-        () => {
-          router.push('/workout/create');
-        },
-      );
       return;
     }
 

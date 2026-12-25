@@ -13,7 +13,6 @@ import type {
 type RealtimeCoachErrorCode =
   | 'CONSENT_REQUIRED'
   | 'UNAUTHORIZED'
-  | 'SUBSCRIPTION_REQUIRED'
   | 'RATE_LIMITED'
   | 'FORBIDDEN'
   | 'VALIDATION_ERROR'

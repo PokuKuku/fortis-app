@@ -1,11 +1,9 @@
-import { PENDING_ONBOARDING_CONVERSION_CONTEXT_KEY } from '@/src/constants/storageKeys';
 import type { OnboardingState } from '@/src/utils/onboardingState';
 import {
   buildOnboardingProgramBlueprint,
   buildOnboardingProgramSpec,
   type OnboardingProgramBlueprint,
 } from '@/src/utils/onboardingProgram';
-import { getScopedItem, removeScopedItem, setScopedItem } from '@/src/utils/scopedStorage';
 
 export type ProgressBlocker = NonNullable<OnboardingState['progress_blocker']>;
 
@@ -139,26 +137,4 @@ export function buildOnboardingConversionContext(
     onboarding_program_first_workout: blueprint.workouts[0]?.name ?? null,
     onboarding_completed_at: new Date().toISOString(),
   };
-}
-
-export async function savePendingOnboardingConversionContext(
-  context: OnboardingConversionContext
-): Promise<void> {
-  await setScopedItem(PENDING_ONBOARDING_CONVERSION_CONTEXT_KEY, JSON.stringify(context));
-}
-
-export async function loadPendingOnboardingConversionContext(): Promise<OnboardingConversionContext | null> {
-  const raw = await getScopedItem(PENDING_ONBOARDING_CONVERSION_CONTEXT_KEY);
-  if (!raw) return null;
-
-  try {
-    return JSON.parse(raw) as OnboardingConversionContext;
-  } catch {
-    await removeScopedItem(PENDING_ONBOARDING_CONVERSION_CONTEXT_KEY);
-    return null;
-  }
-}
-
-export async function clearPendingOnboardingConversionContext(): Promise<void> {
-  await removeScopedItem(PENDING_ONBOARDING_CONVERSION_CONTEXT_KEY);
 }

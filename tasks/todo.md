@@ -1,4 +1,118 @@
-# Performance pass: make the app smoother
+# Free app, smoother page switching, reliable workout sync
+
+Status: **code complete** (2026-12-25). `ai-realtime-session` is deployed (version 34). Items 16 and 18 still need a real device/account.
+Paths are relative to `fortify-mobile-app/` unless they start with `supabase/`.
+
+## Findings
+
+### Page switching
+1. **The tab animation gets cut short (main suspect).** React Navigation's `BottomTabView` re-runs its
+   animation effect whenever `descriptors` changes, i.e. whenever `(tabs)/_layout.tsx` re-renders.
+   Every tab tap re-renders it: `pendingTabFeedback` is set on press and cleared as soon as `pathname`
+   changes. On the re-run, the outgoing screen gets the 0 ms "none" animation and the incoming one restarts.
+2. **The layout is 1,495 lines**, and it also holds the custom-exercise form, start modal and paywall state,
+   so each of those re-renders is expensive.
+3. **First visit to a tab is heavy.** `lazy: true` mounts the whole screen during the 150 ms animation.
+4. **History flashes a skeleton.** `isPendingLoading` can swap in the full-page skeleton while it reads a local queue.
+
+### Paywall
+- Feature paywalls are already off (`FEATURE_PAYWALLS_ENABLED = false`). Still active: the post-sign-up
+  paywall, the tabs access check and `SubscriptionAccessGuard`.
+- `paywall-gate` also clears the pending-onboarding flag and starts the in-app tour. Both must be kept.
+- **The server blocks Voice Coach too:** `supabase/functions/ai-realtime-session` returns 403
+  `SUBSCRIPTION_REQUIRED` without a paid/trial row. Its usage limits are also switched off
+  (`VOICE_COACH_RATE_LIMITS_ENABLED = false`), so the subscription check is the only cost control today.
+
+### Sync
+- See items 1-5 below. The queue is also overwritten from a stale copy after processing.
+
+## Todo
+
+### A. Sync fixes (first: protects user data)
+- [x] 1. Queue: make queue updates run one at a time; after processing, remove only the workouts that uploaded.
+- [x] 2. Retry: also re-queue saved workouts with `isSynced: false` that are missing from the queue
+      (skip ones currently uploading). Mark imported workouts synced when their upload succeeds.
+- [x] 3. Unmatched exercises: if any completed set can't be matched, don't upload a partial workout. Keep it pending.
+- [x] 4. Renames: when the workout already exists in the cloud, update its name.
+- [x] 5. Sign-out: if workouts are still unsynced after a final attempt, warn and let the user cancel.
+- [x] 6. Tests for each of the above.
+
+### B. Remove the paywall
+- [x] 7. Replace `/paywall-gate` with a small `finishOnboarding` step (clear flag, queue tour, go to tabs)
+      and point `app/index`, `auth/index`, `onboarding/welcome`, `onboarding/complete` and the tabs layout at it.
+- [x] 8. Remove `runProFeature` / limit checks from the 10 files that use them; actions run directly.
+- [x] 9. Delete `src/components/superwall/`, the provider and guards in `app/_layout.tsx`, the tour bypass,
+      and the paywall-only tests. Update the remaining tests.
+- [x] 10. Remove `expo-superwall`. Keep the plugin's Xcode 26 explicit-modules fix (unrelated to Superwall),
+      renaming the plugin and dropping only its Superwall patch.
+- [x] 11. `ai-realtime-session`: remove the subscription check and turn on the existing limits
+      (30 min per session, 2 h per day by default) (deployed).
+
+### C. Smoother page switching
+- [x] 12. Move the tab highlight into a small icon component with its own state, so a tap no longer
+      re-renders the layout. Isolate the `pathname` reads the same way.
+- [x] 13. Move the custom-exercise modal and its form state into its own component.
+- [x] 14. Preload the other tabs one at a time once Home is idle, not during cold start or the tour.
+- [x] 15. History: show the skeleton only when there is no data at all.
+- [ ] 16. Compare `shift` and `fade` on a device; keep whichever is smoother.
+
+### D. Verify
+- [x] 17. Full Jest suite; `tsc` at or below the current 45 errors.
+- [ ] 18. iOS simulator: new sign-up to tour, existing login, every tab, offline workout then reconnect,
+      sign-out with an unsynced workout.
+
+## Not included
+- Untracking `node_modules` (19,405 files) and refreshing `CLAUDE.md`: separate commits, so this diff stays reviewable.
+- Dropping the `subscriptions` table or the `apple-retention-message` function: existing subscribers may still depend on them.
+
+## Release order
+1. Deploy the edge function only after approval (it affects live users immediately).
+2. Ship the new app build.
+3. In App Store Connect, stop new subscription sales and handle existing subscribers. Removing the paywall
+   from the app does **not** cancel anyone's subscription.
+4. Do **not** disable the Superwall campaign while old versions are in use: their gate treats a skipped paywall
+   as a failure and retries forever, leaving non-subscribers stuck on the logo screen.
+
+## Review
+
+Jest: 122 suites / 717 tests pass (paywall-only tests removed, new ones added). `tsc --noEmit`: 45 errors, same as before.
+
+### What changed
+- **Sync** (`workoutHistoryService`, `workoutStore`, `AuthContext`, `settings`): queue updates run one at a time, saved
+  workouts missing from the queue are re-queued, a workout is never uploaded with sets missing, renames reach the
+  cloud, and sign-out warns before deleting workouts that aren't backed up.
+- **Paywall**: Superwall, the gate, all feature limits and the "Go Pro" button are gone. `useFinishOnboarding` keeps the
+  two things the gate also did (clear the pending flag, queue the tour). The Xcode 26 fix lives on in `plugins/withXcode26Fix.js`.
+- **Voice Coach server**: no subscription check; limits on (30 min per session, 2 h per day by default).
+- **Page switching**: `(tabs)/_layout.tsx` went from 1,495 to about 690 lines (`TabIconHighlight`, `CustomExerciseFormModal`,
+  `useIdleTabPreload`). History only shows its skeleton when there is nothing to show.
+
+### Root cause of the choppy tabs
+The press highlight and `usePathname()` were only part of it. Measured in the simulator, `InAppTourContext` also returned a
+new empty `premeasureAnchorIds` array on every route change, which re-rendered the tab layout about 70 ms into each
+transition. With a shared empty array, each tab press starts one animation instead of two.
+
+### Checked in the iOS simulator
+Clean `prebuild`, pod install and native build without Superwall; all four tabs; preloading; one animation per press.
+This used a throwaway copy with a fake signed-in user and no backend.
+
+### Not checked
+- Real sign-up to tour, real login, offline workout then reconnect, and sign-out with an unsynced workout (item 18).
+- `shift` compared with `fade` on a device (item 16); `shift` is unchanged.
+- A real Voice Coach session. The deployed function starts and rejects requests without a login; nothing past that was tested.
+
+### Notes
+- Production runs the previous live function plus only the access and limit change. The repo version also has unreleased
+  prompt wording (don't offer to create workouts), which goes live the next time this function is deployed from the repo.
+- The daily Voice Coach limit counts seconds reported by the app, so it limits normal use, not a tampered client.
+- Local builds with Xcode 27.3 fail on old pod deployment targets unless `IPHONEOS_DEPLOYMENT_TARGET=15.1` is passed.
+- The local, git-ignored `ios/` folder still has Superwall in it. Run `npx expo prebuild -p ios --clean` before the next local build.
+
+---
+
+# Archive: performance pass (2026-12-10)
+
+## Performance pass: make the app smoother
 
 ## Findings (audit, 2026-12-10)
 

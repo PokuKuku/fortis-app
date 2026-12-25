@@ -58,8 +58,6 @@ import { useRealtimeCoach } from '@/src/hooks/useRealtimeCoach';
 import { useAuth } from '@/src/contexts/AuthContext';
 import type { AIVoiceMode, RealtimeCoachPreferences, RealtimeVoiceInteractionMode } from '@/src/types/realtimeCoach';
 import { isCreatorVoiceScriptsEnabled } from '@/src/utils/realtimeCoach';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import { useInAppTour } from '@/src/contexts/InAppTourContext';
 import { shouldPromptForFeatureAccess } from '@/src/utils/aiChatTour';
 import { AIMediaPreviewStrip } from '@/src/components/ai/AIMediaPreviewStrip';
@@ -164,7 +162,6 @@ export default function AIChatScreen() {
   const posthog = usePostHog();
   const { colors, isDark } = useTheme();
   const { profile, user } = useAuth();
-  const { runProFeature } = useProFeatureGate();
   const {
     isTourActive,
     activeStepId,
@@ -373,7 +370,6 @@ export default function AIChatScreen() {
     messages: visibleMessages,
     conversationId: conversation?.id ?? null,
     markWorkoutTemplateSaved: markDisplayedWorkoutTemplateSaved,
-    saveWorkoutPlacement: PAYWALL_PLACEMENTS.workoutLimit,
     useProvidedExerciseIds: (message) => message.id === 'tour-back-workout-response',
     getSimulatedTemplateId: (message) => (
       message.id === 'tour-back-workout-response'
@@ -389,7 +385,6 @@ export default function AIChatScreen() {
     messages: voiceConversationMessages,
     conversationId: conversation?.id ?? null,
     onWorkoutTemplateSaved: markVoiceWorkoutSaved,
-    saveWorkoutPlacement: PAYWALL_PLACEMENTS.voiceWorkoutCreate,
   });
   const voiceProgramActions = useAIProgramTemplateActions({
     conversationId: conversation?.id ?? null,
@@ -553,60 +548,48 @@ export default function AIChatScreen() {
     const message = rawMessage.trim() || (pendingChatMedia.length > 0 ? 'I’d like coaching feedback on this.' : '');
     if (!message || isSendingMessage) return;
 
-    await runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.aiChat,
-        params: {
-          source: 'ai_chat',
-          action: 'send_message',
-          messageLength: message.length,
-        },
-      },
-      async () => {
-        if (shouldPromptForFeatureAccess(isTourActive)) {
-          const allowed = await requestAIDataSharingConsent({ forcePrompt: true });
-          if (!allowed) return;
-        }
+    if (shouldPromptForFeatureAccess(isTourActive)) {
+      const allowed = await requestAIDataSharingConsent({ forcePrompt: true });
+      if (!allowed) return;
+    }
 
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        const inferredIntent = inferIntentFromMessage(message);
-        const lastIntent = getLastIntent(messages);
-        const intent: AIIntent = pendingChatMedia.length > 0
-          ? 'VISUAL_COACHING'
-          : shouldContinueVisualCoaching(inferredIntent, lastIntent)
-            ? 'VISUAL_COACHING'
-            : inferredIntent;
-        const attachments = pendingChatMedia.map(({ id, uri, kind, label }) => ({ id, uri, kind, label }));
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const inferredIntent = inferIntentFromMessage(message);
+    const lastIntent = getLastIntent(messages);
+    const intent: AIIntent = pendingChatMedia.length > 0
+      ? 'VISUAL_COACHING'
+      : shouldContinueVisualCoaching(inferredIntent, lastIntent)
+        ? 'VISUAL_COACHING'
+        : inferredIntent;
+    const attachments = pendingChatMedia.map(({ id, uri, kind, label }) => ({ id, uri, kind, label }));
 
-        posthog.capture('ai_message_sent', {
-          intent,
-          message_length: message.length,
-          has_attachments: pendingChatMedia.length > 0,
-          conversation_length: messages.length,
-        });
-        chatWorkoutActions.setTemplateSaveError(null);
-        chatProgramActions.setProgramSaveError(null);
-        setInputText('');
-        setPendingTextArtifact(
-          inferPendingAIArtifact(message, messages, Boolean(currentWorkoutTemplateDraft))
-        );
-        try {
-          const response = await sendMessage(
-            intent,
-            message,
-            undefined,
-            flattenAIMediaImages(pendingChatMedia),
-            attachments
-          );
-          if (response.type !== 'error') {
-            setPendingChatMedia([]);
-          }
-        } finally {
-          setPendingTextArtifact(null);
-        }
-      },
+    posthog.capture('ai_message_sent', {
+      intent,
+      message_length: message.length,
+      has_attachments: pendingChatMedia.length > 0,
+      conversation_length: messages.length,
+    });
+    chatWorkoutActions.setTemplateSaveError(null);
+    chatProgramActions.setProgramSaveError(null);
+    setInputText('');
+    setPendingTextArtifact(
+      inferPendingAIArtifact(message, messages, Boolean(currentWorkoutTemplateDraft))
     );
-  }, [chatProgramActions, chatWorkoutActions, currentWorkoutTemplateDraft, isSendingMessage, isTourActive, messages, pendingChatMedia, posthog, runProFeature, sendMessage]);
+    try {
+      const response = await sendMessage(
+        intent,
+        message,
+        undefined,
+        flattenAIMediaImages(pendingChatMedia),
+        attachments
+      );
+      if (response.type !== 'error') {
+        setPendingChatMedia([]);
+      }
+    } finally {
+      setPendingTextArtifact(null);
+    }
+  }, [chatProgramActions, chatWorkoutActions, currentWorkoutTemplateDraft, isSendingMessage, isTourActive, messages, pendingChatMedia, posthog, sendMessage]);
 
   const requestAIFeatureConsent = useCallback(async (): Promise<boolean> => {
     if (!shouldPromptForFeatureAccess(isTourActive)) return true;
@@ -708,50 +691,29 @@ export default function AIChatScreen() {
 
   // Retry failed message
   const handleRetry = useCallback(async () => {
-    await runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.aiChat,
-        params: {
-          source: 'ai_chat',
-          action: 'retry_message',
-        },
-      },
-      async () => {
-        const allowed = await requestAIFeatureConsent();
-        if (!allowed) return;
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        setPendingTextArtifact(
-          inferPendingAIArtifact(
-            lastFailedMessage?.message ?? '',
-            messages,
-            Boolean(currentWorkoutTemplateDraft)
-          )
-        );
-        try {
-          await retryLastMessage();
-        } finally {
-          setPendingTextArtifact(null);
-        }
-      },
+    const allowed = await requestAIFeatureConsent();
+    if (!allowed) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setPendingTextArtifact(
+      inferPendingAIArtifact(
+        lastFailedMessage?.message ?? '',
+        messages,
+        Boolean(currentWorkoutTemplateDraft)
+      )
     );
-  }, [currentWorkoutTemplateDraft, lastFailedMessage?.message, messages, requestAIFeatureConsent, retryLastMessage, runProFeature]);
+    try {
+      await retryLastMessage();
+    } finally {
+      setPendingTextArtifact(null);
+    }
+  }, [currentWorkoutTemplateDraft, lastFailedMessage?.message, messages, requestAIFeatureConsent, retryLastMessage]);
 
-  const handleStartVoiceCoach = useCallback(async () => (
-    runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.aiVoiceCoach,
-        params: {
-          source: 'ai_chat',
-          action: 'start_voice_coach',
-        },
-      },
-      async () => {
-        const allowed = await requestAIFeatureConsent();
-        if (!allowed) return false;
-        await startVoiceCoach();
-      },
-    )
-  ), [requestAIFeatureConsent, runProFeature, startVoiceCoach]);
+  const handleStartVoiceCoach = useCallback(async () => {
+    const allowed = await requestAIFeatureConsent();
+    if (!allowed) return false;
+    await startVoiceCoach();
+    return true;
+  }, [requestAIFeatureConsent, startVoiceCoach]);
 
   useEffect(() => {
     if (mode !== 'voice') {
@@ -800,22 +762,12 @@ export default function AIChatScreen() {
     stopVoiceCoach,
   ]);
 
-  const handleBeginVoiceTurn = useCallback(async () => (
-    runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.aiVoiceCoach,
-        params: {
-          source: 'ai_chat',
-          action: 'start_voice_coach',
-        },
-      },
-      async () => {
-        const allowed = await requestAIFeatureConsent();
-        if (!allowed) return false;
-        await beginUserTurn();
-      },
-    )
-  ), [beginUserTurn, requestAIFeatureConsent, runProFeature]);
+  const handleBeginVoiceTurn = useCallback(async () => {
+    const allowed = await requestAIFeatureConsent();
+    if (!allowed) return false;
+    await beginUserTurn();
+    return true;
+  }, [beginUserTurn, requestAIFeatureConsent]);
 
   useEffect(() => {
     stopVoiceCoachRef.current = stopVoiceCoach;

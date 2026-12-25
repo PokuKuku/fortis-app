@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import AuthWelcomeScreen from '@/app/auth/index';
 
 const mockReplace = jest.fn();
+const mockFinishOnboarding = jest.fn();
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockSetAllowProfileCreation = jest.fn();
@@ -32,6 +33,10 @@ const mockAuthState: any = {
   profileResolved: true,
   setAllowProfileCreation: mockSetAllowProfileCreation,
 };
+
+jest.mock('@/src/hooks/useFinishOnboarding', () => ({
+  useFinishOnboarding: () => mockFinishOnboarding,
+}));
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({
@@ -182,7 +187,7 @@ describe('AuthWelcomeScreen', () => {
     jest.useRealTimers();
   });
 
-  it('finalizes onboarding-complete auth flow exactly once and routes to the post-onboarding paywall gate', async () => {
+  it('finalizes onboarding-complete auth flow exactly once and enters the app', async () => {
     render(<AuthWelcomeScreen />);
 
     await waitFor(() => {
@@ -196,7 +201,7 @@ describe('AuthWelcomeScreen', () => {
     await waitFor(() => {
       expect(mockClearOnboardingState).toHaveBeenCalledTimes(1);
       expect(mockClearPendingOnboardingAuthCompletion).not.toHaveBeenCalled();
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
+      expect(mockFinishOnboarding).toHaveBeenCalled();
     });
   });
 
@@ -213,7 +218,7 @@ describe('AuthWelcomeScreen', () => {
     await waitFor(() => {
       expect(mockClearOnboardingState).toHaveBeenCalledTimes(1);
       expect(mockClearPendingOnboardingAuthCompletion).not.toHaveBeenCalled();
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
+      expect(mockFinishOnboarding).toHaveBeenCalled();
     });
   });
 
@@ -246,24 +251,24 @@ describe('AuthWelcomeScreen', () => {
 
     expect(mockReplace).not.toHaveBeenCalledWith('/onboarding');
     expect(mockReplace).not.toHaveBeenCalledWith('/onboarding/welcome');
-    expect(mockReplace).not.toHaveBeenCalledWith('/paywall-gate');
+    expect(mockFinishOnboarding).not.toHaveBeenCalled();
 
     fireEvent.press(screen.getByText('Try again'));
 
     await waitFor(() => {
       expect(mockUpdateProfile).toHaveBeenCalledTimes(2);
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
+      expect(mockFinishOnboarding).toHaveBeenCalled();
     });
   });
 
-  it('continues to the paywall when noncritical local cleanup fails after profile finalization', async () => {
+  it('enters the app when noncritical local cleanup fails after profile finalization', async () => {
     mockClearOnboardingState.mockRejectedValueOnce(new Error('storage cleanup failed'));
 
     render(<AuthWelcomeScreen />);
 
     await waitFor(() => {
       expect(mockUpdateProfile).toHaveBeenCalledTimes(1);
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
+      expect(mockFinishOnboarding).toHaveBeenCalled();
     });
 
     expect(mockReplace).not.toHaveBeenCalledWith('/onboarding');

@@ -66,7 +66,7 @@
       "expo-secure-store",
       "expo-video",
       "expo-localization",
-      "./plugins/withSuperwallXcode26Fix",
+      "./plugins/withXcode26Fix",
       [
         "expo-build-properties",
         {

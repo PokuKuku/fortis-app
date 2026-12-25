@@ -46,8 +46,6 @@ import { format } from 'date-fns';
 import { runOnJS } from 'react-native-reanimated';
 import { TimerSettingsModal } from '@/src/components/workout/modals/TimerSettingsModal';
 import { ensureMicrophonePermission, openMicrophoneSettings } from '@/src/services/microphonePermissionService';
-import { PAYWALL_PLACEMENTS } from '@/src/components/superwall/paywallPlacements';
-import { useProFeatureGate } from '@/src/components/superwall/useProFeatureGate';
 import { posthog } from '@/src/config/posthog';
 import { completeNewUserChecklistTask } from '@/src/utils/newUserChecklist';
 
@@ -78,7 +76,6 @@ export default function CreateWorkoutScreen() {
   const isEditingProgramWorkout = mode === 'program' && !!programId && !!workoutId;
   const { isTourActive, activeStepId, advanceStep, isScreenScrollLocked } = useInAppTour();
   const programs = useProgramsStore(s => s.programs);
-  const { canCreateWorkoutTemplate, runProFeature } = useProFeatureGate();
   const shouldAnchorAddWithVoice = isTourActive && activeStepId === 'open_add_with_voice';
   const shouldAdvanceVoiceTutorial =
     isTourActive &&
@@ -185,48 +182,35 @@ export default function CreateWorkoutScreen() {
   const handleOpenVoiceAdd = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     posthog.capture('voice_add_used');
-    await runProFeature(
-      {
-        placement: PAYWALL_PLACEMENTS.voiceExerciseAdd,
-        params: {
-          source: 'workout_builder',
-          action: 'open_voice_exercise_add',
-          mode,
-          exerciseCount: editorSession?.exercises.length ?? 0,
-        },
-      },
-      async () => {
-        if (isTourActive && activeStepId === 'open_add_with_voice') {
-          setShowVoiceAddSheet(true);
-          return;
-        }
+    if (isTourActive && activeStepId === 'open_add_with_voice') {
+      setShowVoiceAddSheet(true);
+      return;
+    }
 
-        const permission = await ensureMicrophonePermission();
-        if (permission.granted) {
-          setShowVoiceAddSheet(true);
-          return;
-        }
+    const permission = await ensureMicrophonePermission();
+    if (permission.granted) {
+      setShowVoiceAddSheet(true);
+      return;
+    }
 
-        Alert.alert(
-          'Microphone access required',
-          permission.canAskAgain
-            ? 'Microphone access is required to add exercises by voice.'
-            : 'Microphone access is off. Enable it in Settings to add exercises by voice.',
-          permission.canAskAgain
-            ? [{ text: 'OK' }]
-            : [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Open Settings',
-                  onPress: () => {
-                    void openMicrophoneSettings();
-                  },
-                },
-              ]
-        );
-      },
+    Alert.alert(
+      'Microphone access required',
+      permission.canAskAgain
+        ? 'Microphone access is required to add exercises by voice.'
+        : 'Microphone access is off. Enable it in Settings to add exercises by voice.',
+      permission.canAskAgain
+        ? [{ text: 'OK' }]
+        : [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: () => {
+                void openMicrophoneSettings();
+              },
+            },
+          ]
     );
-  }, [activeStepId, editorSession?.exercises.length, isTourActive, mode, runProFeature]);
+  }, [activeStepId, editorSession?.exercises.length, isTourActive, mode]);
 
   useEffect(() => {
     if (!shouldAnchorAddWithVoice) return;
@@ -498,21 +482,6 @@ export default function CreateWorkoutScreen() {
     if (!canSave) return;
 
     const isCreatingSavedWorkoutTemplate = mode !== 'log' && !isEditingTemplate && !isEditingProgramWorkout;
-    if (isCreatingSavedWorkoutTemplate && !canCreateWorkoutTemplate(savedWorkoutTemplateCount)) {
-      await runProFeature(
-        {
-          placement: PAYWALL_PLACEMENTS.workoutLimit,
-          params: {
-            source: 'workout_builder',
-            action: 'create_workout_template',
-            workoutTemplateCount: savedWorkoutTemplateCount,
-          },
-        },
-        performSave,
-      );
-      return;
-    }
-
     await performSave();
   };
 

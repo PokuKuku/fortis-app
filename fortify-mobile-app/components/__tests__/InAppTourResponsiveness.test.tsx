@@ -5,6 +5,7 @@ import { InAppTourProvider, useInAppTour } from '@/src/contexts/InAppTourContext
 import { TOUR_ANCHOR_IDS } from '@/src/constants/inAppTour';
 
 const mockNavigate = jest.fn();
+let mockRoute = { pathname: '/', segments: ['(tabs)'] };
 const mockUpdateProfile = jest.fn();
 const mockLoadInAppTourState = jest.fn();
 const mockSaveInAppTourState = jest.fn();
@@ -20,9 +21,9 @@ const mockProfile = {
 };
 
 jest.mock('expo-router', () => ({
-  usePathname: () => '/',
+  usePathname: () => mockRoute.pathname,
   useRouter: () => ({ navigate: mockNavigate }),
-  useSegments: () => ['(tabs)'],
+  useSegments: () => mockRoute.segments,
 }));
 
 jest.mock('@/src/contexts/AuthContext', () => ({
@@ -132,6 +133,7 @@ jest.mock('@/src/components/ui/AccentColorPicker', () => {
 describe('in-app tour responsiveness', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRoute = { pathname: '/', segments: ['(tabs)'] };
     mockLoadInAppTourState.mockResolvedValue({
       version: 30,
       status: 'in_progress',
@@ -163,6 +165,26 @@ describe('in-app tour responsiveness', () => {
     await waitFor(() => {
       expect(view.getByText('Primary style picker')).toBeTruthy();
     });
+  });
+
+  it('does not re-render tour consumers on route changes when no tour is running', async () => {
+    mockLoadInAppTourState.mockResolvedValue(null);
+    mockProfile.in_app_tour_completed_at = '2026-08-02T12:00:00.000Z';
+    const onRender = jest.fn();
+    const Consumer = React.memo(function Consumer() {
+      useInAppTour();
+      onRender();
+      return null;
+    });
+    const consumer = <Consumer />;
+    const view = render(<InAppTourProvider>{consumer}</InAppTourProvider>);
+    await act(async () => undefined);
+    onRender.mockClear();
+
+    mockRoute = { pathname: '/history', segments: ['(tabs)', 'history'] };
+    view.rerender(<InAppTourProvider>{consumer}</InAppTourProvider>);
+
+    expect(onRender).not.toHaveBeenCalled();
   });
 
   it('does not offer a skip action on tour modals', async () => {

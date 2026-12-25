@@ -1,14 +1,11 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
 
 const mockReplace = jest.fn();
 const mockPrefetch = jest.fn();
 const mockUsePendingOnboardingAuthCompletion = jest.fn();
-const mockReconcileSubscriptionStatus = jest.fn();
-const mockSuperwallState = {
-  isConfigured: false,
-  isLoading: false,
-};
+const mockClearPendingOnboardingAuthCompletion = jest.fn();
+const mockQueueTourStart = jest.fn();
 const mockTourState = {
   isTourActive: false,
   hasTourFinished: true,
@@ -21,6 +18,7 @@ const mockAuthState = {
   needsOnboarding: true,
   profile: { onboarding_completed: false } as { onboarding_completed: boolean } | null,
   profileResolved: true,
+  isDeferredHydrationComplete: false,
   user: { id: 'user-1' },
 };
 
@@ -35,21 +33,6 @@ jest.mock('expo-router', () => ({
     prefetch: mockPrefetch,
   }),
 }));
-
-jest.mock('expo-superwall', () => ({
-  usePlacement: jest.fn(() => ({
-    registerPlacement: jest.fn(),
-  })),
-  useSuperwall: jest.fn((selector: (state: any) => any) =>
-    selector(mockSuperwallState),
-  ),
-  useUser: jest.fn(() => ({
-    subscriptionStatus: { status: 'INACTIVE' },
-    getEntitlements: jest.fn(() => Promise.resolve({ active: [] })),
-    setSubscriptionStatus: jest.fn(() => Promise.resolve()),
-    user: { appUserId: 'user-1' },
-  })),
-}), { virtual: true });
 
 jest.mock('@/src/contexts/AuthContext', () => ({
   useAuth: () => mockAuthState,
@@ -73,12 +56,14 @@ jest.mock('@/src/contexts/ThemeContext', () => ({
 
 jest.mock('@/src/utils/onboardingAuthCompletion', () => ({
   usePendingOnboardingAuthCompletion: () => mockUsePendingOnboardingAuthCompletion(),
+  clearPendingOnboardingAuthCompletion: () => mockClearPendingOnboardingAuthCompletion(),
 }));
 
 jest.mock('@/src/contexts/InAppTourContext', () => ({
   useInAppTour: () => ({
     ...mockTourState,
     advanceStep: jest.fn(),
+    queueTourStartAfterOnboarding: mockQueueTourStart,
   }),
 }));
 
@@ -132,10 +117,6 @@ jest.mock('@/src/services/startWorkoutFromPreset', () => ({
   startWorkoutFromStartPreset: jest.fn(),
 }));
 
-jest.mock('@/src/components/superwall/subscriptionStatusSync', () => ({
-  reconcileSubscriptionStatus: (...args: unknown[]) => mockReconcileSubscriptionStatus(...args),
-}));
-
 jest.mock('@/src/components/haptics/navigationHaptics', () => ({
   triggerImmediateNavigationHaptic: jest.fn(),
 }));
@@ -187,12 +168,8 @@ describe('Tabs auth guard', () => {
     mockTourState.hasTourFinished = true;
     mockTourState.activeStepId = null;
     mockUsePendingOnboardingAuthCompletion.mockReturnValue({ isPending: false, isResolved: true });
-    mockSuperwallState.isConfigured = false;
-    mockSuperwallState.isLoading = false;
-    mockReconcileSubscriptionStatus.mockResolvedValue({
-      wasVerified: false,
-      hasActiveSubscription: false,
-    });
+    mockClearPendingOnboardingAuthCompletion.mockResolvedValue(undefined);
+    mockAuthState.isDeferredHydrationComplete = false;
   });
 
   it('routes incomplete profiles to onboarding when there is no pending completion', async () => {
@@ -217,7 +194,7 @@ describe('Tabs auth guard', () => {
     });
   });
 
-  it('routes completed profiles with pending onboarding completion to the paywall gate', async () => {
+  it('routes completed profiles with pending onboarding completion into the app and queues the tour', async () => {
     mockAuthState.profile = { onboarding_completed: true };
     mockAuthState.needsOnboarding = false;
     mockUsePendingOnboardingAuthCompletion.mockReturnValue({ isPending: true, isResolved: true });
@@ -225,58 +202,20 @@ describe('Tabs auth guard', () => {
     render(<TabLayout />);
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
     });
+    expect(mockClearPendingOnboardingAuthCompletion).toHaveBeenCalledTimes(1);
+    expect(mockQueueTourStart).toHaveBeenCalledTimes(1);
   });
 
-  it('routes completed users to the paywall gate after verifying no active entitlement', async () => {
+  it('keeps completed users in the app', async () => {
     mockAuthState.profile = { onboarding_completed: true };
     mockAuthState.needsOnboarding = false;
-    mockSuperwallState.isConfigured = true;
-    mockReconcileSubscriptionStatus.mockResolvedValue({
-      wasVerified: true,
-      hasActiveSubscription: false,
-    });
 
     render(<TabLayout />);
 
-    await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/paywall-gate');
-    });
-  });
-
-  it('keeps completed users in the app when entitlement verification fails', async () => {
-    mockAuthState.profile = { onboarding_completed: true };
-    mockAuthState.needsOnboarding = false;
-    mockSuperwallState.isConfigured = true;
-    mockReconcileSubscriptionStatus.mockResolvedValue({
-      wasVerified: false,
-      hasActiveSubscription: false,
-    });
-
-    render(<TabLayout />);
-
-    await waitFor(() => {
-      expect(mockReconcileSubscriptionStatus).toHaveBeenCalled();
-    });
-    expect(mockReplace).not.toHaveBeenCalledWith('/paywall-gate');
-  });
-
-  it('keeps completed users in the app when an active entitlement is verified', async () => {
-    mockAuthState.profile = { onboarding_completed: true };
-    mockAuthState.needsOnboarding = false;
-    mockSuperwallState.isConfigured = true;
-    mockReconcileSubscriptionStatus.mockResolvedValue({
-      wasVerified: true,
-      hasActiveSubscription: true,
-    });
-
-    render(<TabLayout />);
-
-    await waitFor(() => {
-      expect(mockReconcileSubscriptionStatus).toHaveBeenCalled();
-    });
-    expect(mockReplace).not.toHaveBeenCalledWith('/paywall-gate');
+    await act(async () => undefined);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('does not prewarm primary tab routes while the tour is active', async () => {
@@ -290,5 +229,35 @@ describe('Tabs auth guard', () => {
 
     await waitFor(() => expect(mockReplace).not.toHaveBeenCalled());
     expect(mockPrefetch).not.toHaveBeenCalled();
+  });
+
+  it('preloads the other tabs one at a time once the app is idle', () => {
+    jest.useFakeTimers();
+    const { InteractionManager } = require('react-native');
+    const idle = jest.spyOn(InteractionManager, 'runAfterInteractions')
+      .mockImplementation((task: any) => {
+        task();
+        return { cancel: jest.fn() };
+      });
+    const { completeStartupReveal } = require('@/src/utils/startupReveal');
+    completeStartupReveal();
+    mockAuthState.profile = { onboarding_completed: true };
+    mockAuthState.needsOnboarding = false;
+    mockAuthState.isDeferredHydrationComplete = true;
+
+    render(<TabLayout />);
+    expect(mockPrefetch).not.toHaveBeenCalled();
+
+    act(() => { jest.advanceTimersByTime(1_500); });
+    expect(mockPrefetch.mock.calls).toEqual([['/(tabs)/history']]);
+
+    act(() => { jest.advanceTimersByTime(1_200); });
+    expect(mockPrefetch.mock.calls).toEqual([
+      ['/(tabs)/history'],
+      ['/(tabs)/insights'],
+      ['/(tabs)/profile'],
+    ]);
+    idle.mockRestore();
+    jest.useRealTimers();
   });
 });

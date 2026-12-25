@@ -507,7 +507,6 @@ export default function HistoryScreen() {
   const markSessionsSynced = useWorkoutStore((state) => state.markSessionsSynced);
   const [pendingSessions, setPendingSessions] = useState<WorkoutSession[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isPendingLoading, setIsPendingLoading] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [displayedMonth, setDisplayedMonth] = useState<Date>(new Date());
   const [showDateSelector, setShowDateSelector] = useState(false);
@@ -576,10 +575,8 @@ export default function HistoryScreen() {
   }, [syncingSessions, pendingSessions]);
 
   const loadData = useCallback(async () => {
-    setIsPendingLoading(true);
     const pending = await getPendingSyncSessions();
     setPendingSessions(pending);
-    setIsPendingLoading(false);
   }, []);
 
   useEffect(() => {
@@ -730,9 +727,8 @@ export default function HistoryScreen() {
 
   const hasPendingSessions = pendingEntries.length > 0;
   const hasRemoteSessions = allSessions.length > 0;
-  const isLoading = historyLoading || isPendingLoading;
 
-  if (isRefreshing || (isLoading && !hasRemoteSessions && !hasPendingSessions)) {
+  if (isRefreshing || (historyLoading && !hasRemoteSessions && !hasPendingSessions)) {
     return <TabPageSkeleton title="History" />;
   }
 
